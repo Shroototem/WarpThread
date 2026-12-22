@@ -1,0 +1,33 @@
+{
+	"required": true,
+	"package": "shroototem.warpthread.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"plugin": "shroototem.warpthread.mixin.WarpThreadMixinPlugin",
+	"mixins": [
+		"FilePackResourcesSharedZipAccessAccessor",
+		"FilePackResourcesMixin",
+		"PathPackResourcesMixin",
+		"VanillaPackResourcesMixin",
+		"JarContentsPackResourcesMixin",
+		"ReloadableResourceManagerMixin",
+		"SimpleReloadInstanceMixin",
+		"BootstrapMixin",
+		"DataFixersMixin",
+		"LevelStorageSourceMixin",
+		"MinecraftServerMixin",
+		"BlockMixin",
+		"BlockStateBaseMixin",
+		"BlocksMixin",
+		"BlockCallbacksMixin",
+		"CommonModLoaderMixin",
+		"GameDataMixin",
+		"RegistryManagerMixin",
+		"NetworkRegistryMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}

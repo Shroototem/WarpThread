@@ -1,0 +1,30 @@
+{
+	"required": true,
+	"package": "shroototem.warpthread.client.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"MinecraftClientMixin",
+		"AtlasManagerMixin",
+		"ModelManagerMixin",
+		"TitleScreenMixin",
+		"AnimatedTextureAccessor",
+		"FrameInfoAccessor",
+		"SpriteContentsMixin",
+		"TextureAtlasSpriteAccessor",
+		"SpriteLoaderMixin",
+		"LoadingOverlayMixin",
+		"SimpleCachedUnbakedRootAccessor",
+		"SingleVariantAccessor",
+		"ModelBakeryMixin",
+		"LoadedBlockModelsMixin",
+		"MainMixin",
+		"GameNarratorMixin",
+		"UnihexProviderDefinitionMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}
