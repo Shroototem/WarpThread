@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="176" viewBox="0 0 720 176" role="img" aria-labelledby="t" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans',Helvetica,Arial,sans-serif">
+<title id="t">Time to the main menu with 442 mods: 100 seconds without WarpThread, 33 seconds on a cold start with it, 26 seconds on a warm start</title>
+<text x="0" y="18" font-size="15" font-weight="600" fill="#efefef">Time to the main menu</text><text x="720" y="18" font-size="13" text-anchor="end" fill="#9c9c9c">442 mods, shorter is better</text>
+<text x="172" y="62" font-size="14" text-anchor="end" fill="#9c9c9c" font-weight="400">Without WarpThread</text>
+<path d="M186 46h470.0a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-470.0z" fill="#5c5c5c"/>
+<text x="669.0" y="62" font-size="14" font-weight="600" fill="#efefef">100 s</text>
+<text x="172" y="106" font-size="14" text-anchor="end" fill="#efefef" font-weight="600">WarpThread, cold start</text>
+<path d="M186 90h150.9a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-150.9z" fill="#338ced"/>
+<text x="349.9" y="106" font-size="14" font-weight="600" fill="#efefef">33 s</text>
+<text x="172" y="150" font-size="14" text-anchor="end" fill="#efefef" font-weight="600">WarpThread, warm start</text>
+<path d="M186 134h119.2a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-119.2z" fill="#338ced"/>
+<text x="318.2" y="150" font-size="14" font-weight="600" fill="#efefef">26 s</text>
+<path d="M186 38v130" stroke="#3a3a3a" stroke-width="1"/></svg>
