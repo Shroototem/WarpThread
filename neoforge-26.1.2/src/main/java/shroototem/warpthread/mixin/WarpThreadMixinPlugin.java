@@ -6,10 +6,12 @@ import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 import shroototem.warpthread.WarpThreadRuntime;
+import shroototem.warpthread.layer0.LoaderTransformCache;
 
 public final class WarpThreadMixinPlugin implements IMixinConfigPlugin {
 	@Override
 	public void onLoad(String mixinPackage) {
+		LoaderTransformCache.install(WarpThreadMixinPlugin.class.getClassLoader());
 		WarpThreadRuntime.recordPreBootUptime();
 	}
 

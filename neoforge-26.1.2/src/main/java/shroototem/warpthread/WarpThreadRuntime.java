@@ -136,9 +136,7 @@ public final class WarpThreadRuntime {
 		PROFILER.beginPhaseOnce(StartupPhase.TOTAL_BOOT);
 		PROFILER.beginPhaseOnce(StartupPhase.PRE_LAUNCH);
 
-		// NeoForge FML 11.0.15 uses JPMS TransformingClassLoader + ClassProcessorSet;
-		// Wave 4 showed Layer 3 class preloading adds lock contention on Main Pre-Bootstrap / RegistryInit.
-		LAYER_STATE.disable(LayerId.LAYER_3_PREFETCH, "FML TransformingClassLoader lock contention");
+		// NeoForge FML 11.0.15 uses JPMS TransformingClassLoader + ClassProcessorSet.
 		LAYER_STATE.disable(LayerId.LAYER_5_BYTECODE, "FML ClassProcessor pipeline");
 
 		try {
@@ -206,6 +204,12 @@ public final class WarpThreadRuntime {
 				fingerprint.save(fpFile);
 			}
 
+			if (LAYER_STATE.isEnabled(LayerId.LAYER_3_PREFETCH)) {
+				NeoForgeClassPreloader preloader = new NeoForgeClassPreloader(manager, fingerprint, LOGGER);
+				classPreloader = preloader;
+				preloader.startAsync();
+			}
+
 			if (LAYER_STATE.isEnabled(LayerId.LAYER_1_VFS)) {
 				initializeLayer1(manager, fingerprint, modsDir, resourcePacksDir, fingerprintMismatch);
 			} else {
@@ -224,14 +228,8 @@ public final class WarpThreadRuntime {
 				LOGGER.info("[WarpThread] Layer 4 Model Cache ready (loaded={}).", loadedModels ? modelCache.cachedCount() : 0);
 			}
 
-			if (LAYER_STATE.isEnabled(LayerId.LAYER_3_PREFETCH)) {
-				NeoForgeClassPreloader preloader = new NeoForgeClassPreloader();
-				classPreloader = preloader;
-				preloader.startAsync(LOGGER);
-			}
-
 			watchdog.recordActiveLayer(CrashWatchdog.highestActiveLayer(LAYER_STATE));
-			LOGGER.info("[WarpThread] NeoForge early init complete (Layers 0/1/2/4 active; Layers 3 & 5 skipped on FML pipeline).");
+			LOGGER.info("[WarpThread] NeoForge early init complete (Layers 0/1/2/3/4 active; Layer 5 skipped on FML pipeline).");
 		} catch (Throwable t) {
 			LOGGER.warn("[WarpThread] Unexpected error during early init; falling back to vanilla startup.", t);
 			LAYER_STATE.disableAllOptimizations("early init failure: " + t.getMessage());
@@ -384,7 +382,7 @@ public final class WarpThreadRuntime {
 
 		NeoForgeClassPreloader preloader = classPreloader;
 		if (preloader != null) {
-			preloader.stop();
+			preloader.onBootReady();
 		}
 		AtlasCacheService atlasToClear = atlasCacheService;
 		if (atlasToClear != null) {

@@ -158,19 +158,21 @@ public abstract class VanillaPackResourcesMixin {
 			return;
 		}
 
+		// Earlier roots win, exactly like vanilla: the asset index is listed before the client jar, and the jar
+		// ships stub files (e.g. an empty font/include/unifont.json) that must never replace the real ones.
 		Map<Identifier, IoSupplier<InputStream>> merged = new HashMap<>();
 		for (int i = 0; i < paths.size(); i++) {
 			PathNormalization.ResolvedZipLocation loc = resolved[i];
 			if (loc != null) {
 				Integer archiveId = service.resolveArchiveId(loc.archivePath());
 				if (archiveId != null) {
-					if (!service.listResourcesAtPrefix(archiveId, loc.subPrefix(), namespace, path, merged::put)) {
+					if (!service.listResourcesAtPrefix(archiveId, loc.subPrefix(), namespace, path, merged::putIfAbsent)) {
 						return;
 					}
 					continue;
 				}
 			}
-			PathPackResources.listPath(namespace, paths.get(i).resolve(namespace), decomposed, merged::put);
+			PathPackResources.listPath(namespace, paths.get(i).resolve(namespace), decomposed, merged::putIfAbsent);
 		}
 		merged.forEach(output);
 		ci.cancel();
