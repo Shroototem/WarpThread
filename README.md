@@ -14,8 +14,8 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/startup-dark.svg">
-    <img alt="Time to the main menu with 442 mods: 100 seconds without WarpThread, 33 seconds on a cold start with it, 26 seconds on a warm start" src="docs/startup-light.svg" width="720">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/startup-time-dark.svg">
+    <img alt="Time to the main menu with 442 mods: 100 seconds without WarpThread, 33 seconds on a cold start with it, 26 seconds on a warm start" src="docs/startup-time-light.svg" width="720">
   </picture>
 </p>
 
