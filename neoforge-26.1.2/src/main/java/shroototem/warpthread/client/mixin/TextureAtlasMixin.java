@@ -1,12 +1,9 @@
 package shroototem.warpthread.client.mixin;
 
-import com.mojang.blaze3d.buffers.GpuBuffer;
-import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.GpuTexture;
 import java.nio.ByteBuffer;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -24,7 +21,6 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import shroototem.warpthread.WarpThread;
 import shroototem.warpthread.WarpThreadRuntime;
@@ -47,9 +43,6 @@ public abstract class TextureAtlasMixin {
 	private List<SpriteContents.AnimationState> animatedTexturesStates;
 
 	@Shadow
-	private GpuBuffer spriteUbos;
-
-	@Shadow
 	private int width;
 
 	@Shadow
@@ -67,55 +60,18 @@ public abstract class TextureAtlasMixin {
 	}
 
 	@Unique
-	private static final int WARPTHREAD$ANIM_DRAIN_PER_TICK = 64;
-
-	@Unique
-	private record PendingAnimation(TextureAtlasSprite sprite, GpuBufferSlice uboSlice, int stride) {
-	}
-
-	@Unique
 	private AtlasPreCompositeCache.PreCompositedAtlas warpthread$preComposited;
-
-	@Unique
-	private final ArrayDeque<PendingAnimation> warpthread$pendingAnimations = new ArrayDeque<>();
 
 	@Unique
 	private boolean warpthread$firstDrawPending;
 
 	@Inject(method = "upload", at = @At("HEAD"))
 	private void warpthread$takePreComposited(SpriteLoader.Preparations preparations, CallbackInfo ci) {
-		this.warpthread$pendingAnimations.clear();
 		this.warpthread$preComposited = AtlasPreCompositeCache.take(preparations);
-	}
-
-	@Redirect(
-		method = "upload",
-		at = @At(
-			value = "INVOKE",
-			target = "Lnet/minecraft/client/renderer/texture/TextureAtlasSprite;createAnimationState(Lcom/mojang/blaze3d/buffers/GpuBufferSlice;I)Lnet/minecraft/client/renderer/texture/SpriteContents$AnimationState;"
-		)
-	)
-	private SpriteContents.AnimationState warpthread$deferAnimationStateCreation(
-		TextureAtlasSprite sprite,
-		GpuBufferSlice uboSlice,
-		int stride
-	) {
-		AtlasPreCompositeCache.PreCompositedAtlas pre = this.warpthread$preComposited;
-		if (!WarpThreadRuntime.isBootCompleted()
-			&& WarpThreadRuntime.layerState().isEnabled(LayerId.LAYER_2_ATLAS)
-			&& pre != null
-			&& pre.animated().contains(sprite)) {
-			this.warpthread$pendingAnimations.addLast(new PendingAnimation(sprite, uboSlice, stride));
-			return null;
-		}
-		return sprite.createAnimationState(uboSlice, stride);
 	}
 
 	@Inject(method = "upload", at = @At("RETURN"))
 	private void warpthread$cleanupPreComposited(SpriteLoader.Preparations preparations, CallbackInfo ci) {
-		if (!this.warpthread$pendingAnimations.isEmpty() && !(this.animatedTexturesStates instanceof ArrayList)) {
-			this.animatedTexturesStates = new ArrayList<>(this.animatedTexturesStates);
-		}
 		AtlasPreCompositeCache.PreCompositedAtlas leftover = this.warpthread$preComposited;
 		this.warpthread$preComposited = null;
 		if (leftover != null) {
@@ -124,47 +80,21 @@ public abstract class TextureAtlasMixin {
 	}
 
 	@Inject(method = "cycleAnimationFrames", at = @At("HEAD"))
-	private void warpthread$drainDeferredAnimations(CallbackInfo ci) {
+	private void warpthread$drawPendingFirstFrames(CallbackInfo ci) {
 		if (this.warpthread$firstDrawPending) {
 			this.warpthread$firstDrawPending = false;
 			this.uploadAnimationFrames();
 		}
-		if (!WarpThreadRuntime.isBootCompleted() || this.warpthread$pendingAnimations.isEmpty()) {
-			return;
-		}
-		if (this.spriteUbos == null || this.spriteUbos.isClosed()) {
-			this.warpthread$pendingAnimations.clear();
-			return;
-		}
-		if (!(this.animatedTexturesStates instanceof ArrayList)) {
-			this.animatedTexturesStates = new ArrayList<>(this.animatedTexturesStates);
-		}
-		int drained = 0;
-		while (drained < WARPTHREAD$ANIM_DRAIN_PER_TICK && !this.warpthread$pendingAnimations.isEmpty()) {
-			PendingAnimation pending = this.warpthread$pendingAnimations.pollFirst();
-			try {
-				SpriteContents.AnimationState state = pending.sprite().createAnimationState(pending.uboSlice(), pending.stride());
-				if (state != null) {
-					this.animatedTexturesStates.add(state);
-				}
-			} catch (Throwable t) {
-				WarpThread.LOGGER.warn("[WarpThread] Deferred AnimationState creation failed for {} ({}).",
-					pending.sprite().contents().name(), t.getMessage());
-			}
-			drained++;
-		}
 	}
 
 	@Inject(method = "clearTextureData", at = @At("HEAD"))
-	private void warpthread$clearPendingOnClear(CallbackInfo ci) {
+	private void warpthread$forgetFirstDrawOnClear(CallbackInfo ci) {
 		this.warpthread$firstDrawPending = false;
-		this.warpthread$pendingAnimations.clear();
 	}
 
 	@Inject(method = "close", at = @At("HEAD"))
-	private void warpthread$clearPendingOnClose(CallbackInfo ci) {
+	private void warpthread$forgetFirstDrawOnClose(CallbackInfo ci) {
 		this.warpthread$firstDrawPending = false;
-		this.warpthread$pendingAnimations.clear();
 	}
 
 	@Inject(method = "uploadInitialContents", at = @At("HEAD"), cancellable = true)
@@ -216,7 +146,7 @@ public abstract class TextureAtlasMixin {
 				pre = null;
 			}
 			if (pre != null) {
-				// Sprites that are not in the image still have to draw themselves. That makes the driver finish the
+				// Animated sprites still have to draw themselves. That makes the driver finish the
 				// upload first, so while the loading screen is up it waits for the next tick.
 				if (WarpThreadRuntime.isBootCompleted()) {
 					long a0 = System.nanoTime();
@@ -233,13 +163,12 @@ public abstract class TextureAtlasMixin {
 				double elapsedMs = elapsedNanos / 1_000_000.0;
 				if (uploadedCount >= 1000 || elapsedMs >= 25.0) {
 					WarpThread.LOGGER.info(
-						"[WarpThread] FastAtlasUpload (pre-composited) uploaded {} sprites for {} ({}x{}, mips={}) in {} ms (writeMs={}, animMs={}, deferredAnim={}).",
+						"[WarpThread] FastAtlasUpload (pre-composited) uploaded {} sprites for {} ({}x{}, mips={}) in {} ms (writeMs={}, animMs={}).",
 						uploadedCount,
 						this.location, this.width, this.height, this.mipLevelCount,
 						String.format(Locale.ROOT, "%.1f", elapsedMs),
 						String.format(Locale.ROOT, "%.1f", writeNanos / 1_000_000.0),
-						String.format(Locale.ROOT, "%.1f", animNanos / 1_000_000.0),
-						this.warpthread$pendingAnimations.size()
+						String.format(Locale.ROOT, "%.1f", animNanos / 1_000_000.0)
 					);
 				}
 				ci.cancel();

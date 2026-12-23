@@ -3,12 +3,10 @@ package shroototem.warpthread.client.layer2;
 import com.mojang.blaze3d.platform.NativeImage;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.IntStream;
 import net.minecraft.client.renderer.texture.SpriteContents;
 import net.minecraft.client.renderer.texture.SpriteLoader;
@@ -22,10 +20,7 @@ import shroototem.warpthread.client.mixin.TextureAtlasSpriteAccessor;
 import shroototem.warpthread.layer2.AtlasPixelCompositor;
 
 public final class AtlasPreCompositeCache {
-	/**
-	 * @param animated the animated sprites whose first frame is already in the image, compared by identity
-	 */
-	public record PreCompositedAtlas(NativeImage[] levels, Set<TextureAtlasSprite> animated) {
+	public record PreCompositedAtlas(NativeImage[] levels) {
 	}
 
 	private record SpriteBlitSpec(TextureAtlasSprite sprite, int srcX, int srcY, boolean animated) {
@@ -61,7 +56,6 @@ public final class AtlasPreCompositeCache {
 
 		List<SpriteBlitSpec> allSpecs = new ArrayList<>(prep.regions().size());
 		List<SpriteBlitSpec> staticOnly = new ArrayList<>(prep.regions().size());
-		Set<TextureAtlasSprite> animated = Collections.newSetFromMap(new IdentityHashMap<>());
 
 		for (TextureAtlasSprite sprite : prep.regions().values()) {
 			SpriteContents contents = sprite.contents();
@@ -77,7 +71,6 @@ public final class AtlasPreCompositeCache {
 				SpriteBlitSpec spec = new SpriteBlitSpec(sprite, frame0[0], frame0[1], true);
 				if (validateSpecs(List.of(spec), width, height, maxMip, mipCount)) {
 					allSpecs.add(spec);
-					animated.add(sprite);
 				}
 			}
 		}
@@ -123,7 +116,7 @@ public final class AtlasPreCompositeCache {
 					);
 				});
 			}
-			PreCompositedAtlas entry = new PreCompositedAtlas(levels, animated);
+			PreCompositedAtlas entry = new PreCompositedAtlas(levels);
 			PreCompositedAtlas previous;
 			synchronized (PRE_COMPOSITED) {
 				evictIfOverLimitLocked();
