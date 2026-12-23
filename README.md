@@ -12,27 +12,19 @@
   <a href="https://github.com/Shroototem/WarpThread/actions/workflows/build.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/Shroototem/WarpThread/build.yml?style=flat-square"></a>
 </p>
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/startup-time-dark.svg">
-    <img alt="Time to the main menu with 442 mods: 100 seconds without WarpThread, 33 seconds on a cold start with it, 26 seconds on a warm start" src="docs/startup-time-light.svg" width="720">
-  </picture>
-</p>
-
 ## Timings
 
-Measured on NeoForge with a 442-mod pack, FTB Evolution 2.
+Seconds from Java starting to the main menu, on NeoForge with a 442-mod pack (FTB Evolution 2).
 
-- **Cold start:** the first one after installing WarpThread or changing mods, while it saves what it learns.
+- **Cold start:** the first one after installing WarpThread or changing mods.
 - **Warm start:** every one after that.
 
-| Start | Time to main menu | Starts measured |
-|---|---:|---:|
-| Without WarpThread | 100 s | 3 |
-| WarpThread, cold start | 33 s | 2 |
-| **WarpThread, warm start** | **26 s** | 3 |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/startup-steps-dark.svg">
+  <img alt="Startup steps with 442 mods, in seconds. Total: 23.0 on a warm start, 30.5 on a cold start, 100 without WarpThread." src="docs/startup-steps-light.svg" width="820">
+</picture>
 
-<sub>Averages from the game's own startup timer, one start at a time. Ryzen 9 3900X, RTX 5060 Ti, 125 GB RAM, Linux, game files kept in memory. The pack's own performance mods were on in every test. Your times will differ.</sub>
+<sub>Indented steps run at the same time. Each time comes from one to three starts. Ryzen 9 3900X, RTX 5060 Ti, Linux, game files kept in memory. Your times will differ.</sub>
 
 ## How it works
 
@@ -62,7 +54,6 @@ Something odd after an update? Delete `.cache/warpthread` in your game folder an
 
 - **NeoForge** is tested with the pack above. Fonts, resource files and registries match the game without WarpThread. Other packs still need testing.
 - **Fabric** builds and passes its tests, but hasn't been tried in the game yet. The timings above don't apply to it.
-- **Known issue:** with no other mods installed, WarpThread doesn't notice that the menu was reached and ends up switching itself off.
 
 ## License
 
