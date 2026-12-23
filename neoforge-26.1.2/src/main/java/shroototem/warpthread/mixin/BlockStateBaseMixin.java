@@ -19,8 +19,7 @@ public abstract class BlockStateBaseMixin {
 	@Shadow
 	public abstract void initCache();
 
-	// Global monitor guarantees FerriteCore's non-thread-safe BlockStateCacheImpl.deduplicateCachePre/Post
-	// never run concurrently across threads and always execute as a matched pair.
+	// One lock for all states, because the code that fills this cache need not be safe to run on several threads at once.
 	@Unique
 	private static final Object WARPTHREAD$INIT_CACHE_LOCK = new Object();
 

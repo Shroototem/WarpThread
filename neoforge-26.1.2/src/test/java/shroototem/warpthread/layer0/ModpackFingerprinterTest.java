@@ -129,12 +129,12 @@ class ModpackFingerprinterTest {
 		Path packs = Files.createDirectories(this.tempDir.resolve("resourcepacks"));
 		Path config = Files.createDirectories(this.tempDir.resolve("config"));
 
-		Path pluginConfig = config.resolve("sodium.json");
+		Path pluginConfig = config.resolve("examplemod.json");
 		Path unrelatedConfig = config.resolve("unrelated.toml");
 		Files.writeString(pluginConfig, "{\"opt\":true}", StandardCharsets.UTF_8);
 		Files.writeString(unrelatedConfig, "flag = true", StandardCharsets.UTF_8);
 
-		FingerprintInputs inputs = baseInputs(mods, packs, config, Set.of("sodium"));
+		FingerprintInputs inputs = baseInputs(mods, packs, config, Set.of("examplemod"));
 		ModpackFingerprint baseline = ModpackFingerprinter.compute(inputs);
 
 		// Changing unrelated config must NOT invalidate fingerprint.
@@ -182,7 +182,7 @@ class ModpackFingerprinterTest {
 		Path packs = Files.createDirectories(this.tempDir.resolve("resourcepacks"));
 		Path config = Files.createDirectories(this.tempDir.resolve("config"));
 
-		Path otherMod = mods.resolve("sodium.jar");
+		Path otherMod = mods.resolve("examplemod.jar");
 		Files.write(otherMod, new byte[]{1, 2, 3, 4});
 		Files.setLastModifiedTime(otherMod, FileTime.fromMillis(1_700_000_000_000L));
 
@@ -220,7 +220,7 @@ class ModpackFingerprinterTest {
 		ModpackFingerprint baseline = ModpackFingerprinter.compute(modListOnly);
 
 		Files.write(packs.resolve("new-pack.zip"), new byte[]{9, 9, 9});
-		Files.writeString(config.resolve("sodium.json"), "{\"changed\":true}", StandardCharsets.UTF_8);
+		Files.writeString(config.resolve("examplemod.json"), "{\"changed\":true}", StandardCharsets.UTF_8);
 		assertEquals(baseline, ModpackFingerprinter.compute(modListOnly));
 
 		// Adding a real mod JAR still invalidates.
