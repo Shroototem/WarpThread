@@ -3,10 +3,12 @@ package shroototem.warpthread.client.layer2;
 import com.mojang.blaze3d.platform.NativeImage;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.IntStream;
 import net.minecraft.client.renderer.texture.SpriteContents;
 import net.minecraft.client.renderer.texture.SpriteLoader;
@@ -20,7 +22,10 @@ import shroototem.warpthread.client.mixin.TextureAtlasSpriteAccessor;
 import shroototem.warpthread.layer2.AtlasPixelCompositor;
 
 public final class AtlasPreCompositeCache {
-	public record PreCompositedAtlas(NativeImage[] levels, boolean includesAnimatedFrame0) {
+	/**
+	 * @param animated the animated sprites whose first frame is already in the image, compared by identity
+	 */
+	public record PreCompositedAtlas(NativeImage[] levels, Set<TextureAtlasSprite> animated) {
 	}
 
 	private record SpriteBlitSpec(TextureAtlasSprite sprite, int srcX, int srcY, boolean animated) {
@@ -56,7 +61,7 @@ public final class AtlasPreCompositeCache {
 
 		List<SpriteBlitSpec> allSpecs = new ArrayList<>(prep.regions().size());
 		List<SpriteBlitSpec> staticOnly = new ArrayList<>(prep.regions().size());
-		boolean canIncludeAnimated = true;
+		Set<TextureAtlasSprite> animated = Collections.newSetFromMap(new IdentityHashMap<>());
 
 		for (TextureAtlasSprite sprite : prep.regions().values()) {
 			SpriteContents contents = sprite.contents();
@@ -66,30 +71,19 @@ public final class AtlasPreCompositeCache {
 				staticOnly.add(spec);
 				continue;
 			}
-			if (!canIncludeAnimated) {
-				continue;
-			}
+			// Sprites from mods can animate in their own way. Those are left to draw themselves.
 			int[] frame0 = resolveFrame0Origin(contents, maxMip);
-			if (frame0 == null) {
-				canIncludeAnimated = false;
-				continue;
+			if (frame0 != null) {
+				SpriteBlitSpec spec = new SpriteBlitSpec(sprite, frame0[0], frame0[1], true);
+				if (validateSpecs(List.of(spec), width, height, maxMip, mipCount)) {
+					allSpecs.add(spec);
+					animated.add(sprite);
+				}
 			}
-			allSpecs.add(new SpriteBlitSpec(sprite, frame0[0], frame0[1], true));
 		}
 
-		if (staticOnly.isEmpty() && (!canIncludeAnimated || allSpecs.isEmpty())) {
+		if (allSpecs.isEmpty() || !validateSpecs(staticOnly, width, height, maxMip, mipCount)) {
 			return;
-		}
-
-		boolean includeAnimated = canIncludeAnimated && validateSpecs(allSpecs, width, height, maxMip, mipCount);
-		List<SpriteBlitSpec> chosenSpecs;
-		if (includeAnimated) {
-			chosenSpecs = allSpecs;
-		} else {
-			if (staticOnly.isEmpty() || !validateSpecs(staticOnly, width, height, maxMip, mipCount)) {
-				return;
-			}
-			chosenSpecs = staticOnly;
 		}
 
 		NativeImage[] levels = new NativeImage[mipCount];
@@ -110,8 +104,8 @@ public final class AtlasPreCompositeCache {
 					MemoryUtil.memSet(basePtr, 0, rowBytes * mipH);
 				}
 				ByteBuffer dstBuf = MemoryUtil.memByteBuffer(basePtr, mipW * mipH * 4);
-				IntStream.range(0, chosenSpecs.size()).parallel().forEach(i -> {
-					SpriteBlitSpec spec = chosenSpecs.get(i);
+				IntStream.range(0, allSpecs.size()).parallel().forEach(i -> {
+					SpriteBlitSpec spec = allSpecs.get(i);
 					TextureAtlasSprite sprite = spec.sprite();
 					SpriteContents contents = sprite.contents();
 					NativeImage src = ((WarpThreadSpriteContentsBridge) contents).warpthread$getByMipLevel()[lvl];
@@ -129,7 +123,7 @@ public final class AtlasPreCompositeCache {
 					);
 				});
 			}
-			PreCompositedAtlas entry = new PreCompositedAtlas(levels, includeAnimated);
+			PreCompositedAtlas entry = new PreCompositedAtlas(levels, animated);
 			PreCompositedAtlas previous;
 			synchronized (PRE_COMPOSITED) {
 				evictIfOverLimitLocked();

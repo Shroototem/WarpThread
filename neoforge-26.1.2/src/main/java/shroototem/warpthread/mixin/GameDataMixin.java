@@ -9,8 +9,11 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import shroototem.warpthread.WarpThread;
 import shroototem.warpthread.WarpThreadRuntime;
 import shroototem.warpthread.layer0.RegistrySnapshotSync;
+import shroototem.warpthread.layer4.ShapeUnions;
+import shroototem.warpthread.layer4.StateValueRows;
 
 @Mixin(GameData.class)
 public abstract class GameDataMixin {
@@ -119,6 +122,9 @@ public abstract class GameDataMixin {
 		if (start != null) {
 			double ms = (System.nanoTime() - start) / 1_000_000.0;
 			WarpThreadRuntime.profiler().recordInitPhase("GameData.freezeData", ms);
+			WarpThread.LOGGER.info("[WarpThread] Registries: {} block shapes added up in one go, {} state tables reused ({} made).",
+				ShapeUnions.merged(), StateValueRows.reused(), StateValueRows.tables());
+			StateValueRows.close();
 		}
 	}
 }

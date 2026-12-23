@@ -35,6 +35,8 @@ dependencies {
 
 test {
 	useJUnitPlatform()
+	// The mod loader's class loader needs this. Launchers get it from NeoForge's own version file.
+	jvmArgs '--add-opens=java.base/java.lang.invoke=ALL-UNNAMED'
 	classpath += sourceSets.main.runtimeClasspath
 	testLogging {
 		events "passed", "skipped", "failed"

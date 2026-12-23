@@ -1,6 +1,7 @@
 package shroototem.warpthread;
 
 import com.mojang.datafixers.DSL;
+import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,6 +21,7 @@ import net.neoforged.neoforgespi.locating.IModFile;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import shroototem.warpthread.layer0.ArenaCacheManager;
+import shroototem.warpthread.layer0.BackgroundResource;
 import shroototem.warpthread.layer0.BinaryHeader;
 import shroototem.warpthread.layer0.BootHistory;
 import shroototem.warpthread.layer0.CrashWatchdog;
@@ -36,6 +38,7 @@ import shroototem.warpthread.layer2.AtlasCacheService;
 import shroototem.warpthread.layer2.DeferredDfuController;
 import shroototem.warpthread.layer2.LazyBlockStateStats;
 import shroototem.warpthread.layer3.NeoForgeClassPreloader;
+import shroototem.warpthread.layer4.MixinNeighbours;
 import shroototem.warpthread.layer4.ModelBinaryCache;
 
 public final class WarpThreadRuntime {
@@ -48,11 +51,13 @@ public final class WarpThreadRuntime {
 	private static final AtomicBoolean SHUTDOWN_STARTED = new AtomicBoolean(false);
 	private static final AtomicBoolean RELOAD_SEEN = new AtomicBoolean(false);
 	private static final AtomicBoolean DFU_WARMUP_STARTED = new AtomicBoolean(false);
+	private static final int MIN_CPUS_FOR_BACKGROUND_INDEX = 4;
+	private static final long INDEX_CLOSE_WAIT_MS = 5000L;
+	private static final BackgroundResource<VfsService> VFS = new BackgroundResource<>();
 
 	private static volatile ArenaCacheManager cacheManager;
 	private static volatile CrashWatchdog crashWatchdog;
 	private static volatile ModpackFingerprint currentFingerprint;
-	private static volatile VfsService vfsService;
 	private static volatile AtlasCacheService atlasCacheService;
 	private static volatile ModelBinaryCache modelBinaryCache;
 	private static volatile NeoForgeClassPreloader classPreloader;
@@ -73,12 +78,44 @@ public final class WarpThreadRuntime {
 		return DEFERRED_DFU;
 	}
 
+	/** The file index, or {@code null} while it is still being made. Until then the game reads its packs itself. */
 	public static VfsService vfsService() {
-		return vfsService;
+		return VFS.get();
+	}
+
+	/** Waits for the file index if it is still being made. Gives {@code null} if there is none. */
+	public static VfsService awaitVfsService() {
+		return VFS.await();
 	}
 
 	public static AtlasCacheService atlasCacheService() {
 		return atlasCacheService;
+	}
+
+	/**
+	 * Whether block models may be made on demand. That replaces how the game bakes and hands out models, so it
+	 * is left alone as soon as another mod has changed the same code.
+	 */
+	public static synchronized boolean mayBakeModelsOnDemand(Class<?>... modelClasses) {
+		if (!LAYER_STATE.isEnabled(LayerId.LAYER_4_MODELS)) {
+			return false;
+		}
+		if (modelBinaryCache != null) {
+			return true;
+		}
+		Set<String> others = MixinNeighbours.changing(modelClasses);
+		ArenaCacheManager manager = cacheManager;
+		ModpackFingerprint fingerprint = currentFingerprint;
+		if (!others.isEmpty() || manager == null || fingerprint == null) {
+			LAYER_STATE.disable(LayerId.LAYER_4_MODELS, "model loading is changed by " + others);
+			LOGGER.info("[WarpThread] Baking all models up front, because other mods change model loading too: {}", others);
+			return false;
+		}
+		ModelBinaryCache modelCache = new ModelBinaryCache(manager, fingerprint, LOGGER);
+		boolean loaded = modelCache.tryLoad();
+		modelBinaryCache = modelCache;
+		LOGGER.info("[WarpThread] Baking plain block models on demand (saved models: {}).", loaded ? modelCache.cachedCount() : 0);
+		return true;
 	}
 
 	public static ModelBinaryCache modelBinaryCache() {
@@ -155,11 +192,6 @@ public final class WarpThreadRuntime {
 					mcVersion = info.mcVersion();
 					loaderVersion = "neoforge-" + info.neoForgeVersion();
 				}
-				LoadingModList modList = fmlLoader.getLoadingModList();
-				if (modList != null && modList.getModFileById("modernfix") != null) {
-					LAYER_STATE.disable(LayerId.LAYER_4_MODELS, "ModernFix present (yielding model baking to ModernFix)");
-					LOGGER.info("[WarpThread] ModernFix detected; yielding Layer 4 model baking to ModernFix.");
-				}
 			}
 			String javaVersion = Runtime.version().toString();
 			Set<String> mixinPluginModIds = LAYER_STATE.isEnabled(LayerId.LAYER_5_BYTECODE)
@@ -211,7 +243,11 @@ public final class WarpThreadRuntime {
 			}
 
 			if (LAYER_STATE.isEnabled(LayerId.LAYER_1_VFS)) {
-				initializeLayer1(manager, fingerprint, modsDir, resourcePacksDir, fingerprintMismatch);
+				VFS.open(
+					"WarpThread-Index",
+					Runtime.getRuntime().availableProcessors() >= MIN_CPUS_FOR_BACKGROUND_INDEX,
+					() -> openLayer1(manager, fingerprint, modsDir, resourcePacksDir, fingerprintMismatch)
+				);
 			} else {
 				LOGGER.info("[WarpThread] Layer 1 VFS disabled: {}",
 					LAYER_STATE.getDisableReason(LayerId.LAYER_1_VFS).orElse("disabled"));
@@ -219,13 +255,6 @@ public final class WarpThreadRuntime {
 
 			if (LAYER_STATE.isEnabled(LayerId.LAYER_2_ATLAS)) {
 				atlasCacheService = new AtlasCacheService(manager, fingerprint, LAYER_STATE, LOGGER);
-			}
-
-			if (LAYER_STATE.isEnabled(LayerId.LAYER_4_MODELS)) {
-				ModelBinaryCache modelCache = new ModelBinaryCache(manager, fingerprint, LOGGER);
-				boolean loadedModels = modelCache.tryLoad();
-				modelBinaryCache = modelCache;
-				LOGGER.info("[WarpThread] Layer 4 Model Cache ready (loaded={}).", loadedModels ? modelCache.cachedCount() : 0);
 			}
 
 			watchdog.recordActiveLayer(CrashWatchdog.highestActiveLayer(LAYER_STATE));
@@ -240,7 +269,7 @@ public final class WarpThreadRuntime {
 		}
 	}
 
-	private static void initializeLayer1(
+	private static VfsService openLayer1(
 		ArenaCacheManager manager,
 		ModpackFingerprint fingerprint,
 		Path modsDir,
@@ -253,40 +282,38 @@ public final class WarpThreadRuntime {
 
 			if (!needsRebuild) {
 				try {
-					vfsService = VfsService.openFromCache(manager, fingerprint, LAYER_STATE, LOGGER);
+					VfsService service = VfsService.openFromCache(manager, fingerprint, LAYER_STATE, LOGGER);
 					LOGGER.info("[WarpThread] Layer 1 VFS loaded from cache (fingerprint={}, archives={}, entries={}).",
-						fingerprint.toHex(), vfsService.index().archiveCount(), vfsService.index().entryCount());
-					return;
+						fingerprint.toHex(), service.index().archiveCount(), service.index().entryCount());
+					return service;
 				} catch (Throwable t) {
 					LOGGER.warn("[WarpThread] Cached VFS index invalid ({}); rebuilding.", t.getMessage());
-					needsRebuild = true;
 				}
 			}
 
-			if (needsRebuild) {
-				long vfsStartNanos = System.nanoTime();
-				manager.invalidateLayerCaches(LayerId.LAYER_1_VFS);
-				List<Path> extraArchives = collectNeoForgeModJars();
-				VfsIndexBuilder.BuildResult result = VfsIndexBuilder.build(
-					manager, fingerprint, modsDir, resourcePacksDir, extraArchives, LOGGER
-				);
-				vfsService = VfsService.openFromCache(manager, fingerprint, LAYER_STATE, LOGGER);
-				double vfsMs = (System.nanoTime() - vfsStartNanos) / 1_000_000.0;
-				LOGGER.info(
-					"[WarpThread] Layer 1 VFS built in {} ms (fingerprint={}, archives={}, entries={}, hotAssets={}, hotBytes={}, extraJars={}).",
-					String.format(Locale.ROOT, "%.1f", vfsMs),
-					fingerprint.toHex(),
-					result.archiveCount(),
-					result.entryCount(),
-					result.hotAssetCount(),
-					result.hotAssetBytes(),
-					extraArchives.size()
-				);
-			}
+			long vfsStartNanos = System.nanoTime();
+			manager.invalidateLayerCaches(LayerId.LAYER_1_VFS);
+			List<Path> extraArchives = collectNeoForgeModJars();
+			VfsIndexBuilder.BuildResult result = VfsIndexBuilder.build(
+				manager, fingerprint, modsDir, resourcePacksDir, extraArchives, LOGGER
+			);
+			VfsService service = VfsService.openFromCache(manager, fingerprint, LAYER_STATE, LOGGER);
+			double vfsMs = (System.nanoTime() - vfsStartNanos) / 1_000_000.0;
+			LOGGER.info(
+				"[WarpThread] Layer 1 VFS built in {} ms (fingerprint={}, archives={}, entries={}, hotAssets={}, hotBytes={}, extraJars={}).",
+				String.format(Locale.ROOT, "%.1f", vfsMs),
+				fingerprint.toHex(),
+				result.archiveCount(),
+				result.entryCount(),
+				result.hotAssetCount(),
+				result.hotAssetBytes(),
+				extraArchives.size()
+			);
+			return service;
 		} catch (Throwable t) {
 			LOGGER.warn("[WarpThread] Failed to initialize Layer 1 VFS; falling back to vanilla pack access.", t);
-			closeVfsQuietly();
 			LAYER_STATE.disable(LayerId.LAYER_1_VFS, "Layer 1 init failed: " + t.getMessage());
+			return null;
 		}
 	}
 
@@ -319,6 +346,10 @@ public final class WarpThreadRuntime {
 	}
 
 	public static void startLayer2PreloadAsync() {
+		ArenaCacheManager manager = cacheManager;
+		if (manager != null) {
+			VFS.whenReady(vfs -> vfs.prepareListings(manager.resolve(ArenaCacheManager.LISTINGS_FILE)));
+		}
 		AtlasCacheService atlas = atlasCacheService;
 		if (atlas != null && LAYER_STATE.isEnabled(LayerId.LAYER_2_ATLAS)) {
 			atlas.startPreloadAsync();
@@ -347,11 +378,12 @@ public final class WarpThreadRuntime {
 		PROFILER.endPhaseOnce(StartupPhase.CLIENT_SETUP);
 		boolean subsequentReload = !RELOAD_SEEN.compareAndSet(false, true);
 		if (subsequentReload) {
-			VfsService service = vfsService;
+			VfsService service = vfsService();
 			if (service != null) {
 				service.refreshArchiveStates();
 			}
 		} else {
+			awaitVfsService();
 			PROFILER.beginPhaseOnce(StartupPhase.RESOURCE_DISCOVERY);
 			PROFILER.beginPhaseOnce(StartupPhase.RESOURCE_RELOAD);
 		}
@@ -363,6 +395,20 @@ public final class WarpThreadRuntime {
 
 	public static void onResourceReloadFinished() {
 		PROFILER.endPhaseOnce(StartupPhase.RESOURCE_RELOAD);
+	}
+
+	/**
+	 * The game has loaded and shows its first screen. That need not be the title screen: it can be a notice, a
+	 * world, or a mod's own menu, and none of those means the start went wrong.
+	 */
+	public static void onGameLoaded(boolean titleScreenNext) {
+		CrashWatchdog watchdog = crashWatchdog;
+		if (watchdog != null) {
+			watchdog.markBootSucceeded();
+		}
+		if (!titleScreenNext) {
+			onBootReady("Client First Screen");
+		}
 	}
 
 	public static void onBootReady(String readyPoint) {
@@ -384,6 +430,7 @@ public final class WarpThreadRuntime {
 		if (preloader != null) {
 			preloader.onBootReady();
 		}
+		finishListings();
 		AtlasCacheService atlasToClear = atlasCacheService;
 		if (atlasToClear != null) {
 			atlasToClear.clearPreloaded();
@@ -395,7 +442,7 @@ public final class WarpThreadRuntime {
 		}
 
 		StringBuilder extra = new StringBuilder(256);
-		VfsService vfs = vfsService;
+		VfsService vfs = vfsService();
 		extra.append(vfs != null ? vfs.formatStats() : "Layer 1 VFS Stats      : inactive");
 		AtlasCacheService atlas = atlasCacheService;
 		if (atlas != null) {
@@ -426,23 +473,28 @@ public final class WarpThreadRuntime {
 		PROFILER.logSummary(LOGGER, banner, extra.toString());
 	}
 
+	private static void finishListings() {
+		VfsService vfs = vfsService();
+		ArenaCacheManager manager = cacheManager;
+		if (vfs == null || manager == null) {
+			return;
+		}
+		Thread writer = new Thread(() -> {
+			try {
+				vfs.finishListings(manager.resolve(ArenaCacheManager.LISTINGS_FILE));
+			} catch (IOException e) {
+				LOGGER.warn("[WarpThread] Could not save the list of resource listings: {}", e.toString());
+			}
+		}, "WarpThread-ListingsWriter");
+		writer.setDaemon(true);
+		writer.start();
+	}
+
 	public static void shutdown() {
 		if (!SHUTDOWN_STARTED.compareAndSet(false, true)) {
 			return;
 		}
 		closeResourcesQuietly();
-	}
-
-	private static void closeVfsQuietly() {
-		VfsService service = vfsService;
-		vfsService = null;
-		if (service != null) {
-			try {
-				service.close();
-			} catch (Throwable t) {
-				LOGGER.warn("[WarpThread] Error closing VfsService: {}", t.getMessage());
-			}
-		}
 	}
 
 	private static void closeResourcesQuietly() {
@@ -472,7 +524,7 @@ public final class WarpThreadRuntime {
 			}
 		}
 
-		closeVfsQuietly();
+		VFS.close(INDEX_CLOSE_WAIT_MS);
 
 		ArenaCacheManager manager = cacheManager;
 		if (manager != null) {

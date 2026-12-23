@@ -5,6 +5,8 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.function.Function;
+import net.minecraft.client.resources.model.ModelBakery;
+import net.minecraft.client.resources.model.ModelManager;
 import net.minecraft.client.model.geom.EntityModelSet;
 import net.minecraft.client.renderer.PlayerSkinRenderCache;
 import net.minecraft.client.renderer.block.LoadedBlockModels;
@@ -23,7 +25,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import shroototem.warpthread.WarpThreadRuntime;
-import shroototem.warpthread.layer0.LayerId;
+import shroototem.warpthread.layer4.MixinNeighbours;
 
 @Mixin(LoadedBlockModels.class)
 public abstract class LoadedBlockModelsMixin {
@@ -60,7 +62,9 @@ public abstract class LoadedBlockModelsMixin {
 		AnimationLoader.PendingAnimations pendingAnimations,
 		CallbackInfoReturnable<CompletableFuture<Map<BlockState, BlockModel>>> cir
 	) {
-		if (!WarpThreadRuntime.layerState().isEnabled(LayerId.LAYER_4_MODELS) || this.unbakedModels.size() < 64) {
+		if (this.unbakedModels.size() < 64
+			|| !WarpThreadRuntime.mayBakeModelsOnDemand(ModelBakery.class, ModelManager.class)
+			|| !MixinNeighbours.changing(LoadedBlockModels.class).isEmpty()) {
 			return;
 		}
 		BlockStateModelWrapper missingWrapper = new BlockStateModelWrapper(missingModel, List.of(), IDENTITY);

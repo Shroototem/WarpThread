@@ -18,6 +18,7 @@ public final class ArenaCacheManager implements AutoCloseable {
 	public static final String ATLAS_FILE_PREFIX = "atlas_";
 	public static final String UNIHEX_FILE_PREFIX = "unihex_";
 	public static final String SPRITE_BANK_FILE_PREFIX = "sprite_bank_";
+	public static final String LISTINGS_FILE = "resource_listings.txt";
 	public static final String CLASS_ORDER_FILE = "class_order.bin";
 	public static final String MODEL_CACHE_FILE = "models_cache.bin";
 	public static final String BYTECODE_CACHE_FILE = "bytecode_cache.bin";
@@ -103,6 +104,7 @@ public final class ArenaCacheManager implements AutoCloseable {
 				closeMapping(HOT_ASSETS_FILE);
 				deleteQuietly(resolve(VFS_INDEX_FILE));
 				deleteQuietly(resolve(HOT_ASSETS_FILE));
+				deleteQuietly(resolve(LISTINGS_FILE));
 			}
 			case LAYER_2_ATLAS -> {
 				invalidateByPrefix(ATLAS_FILE_PREFIX, ".bin");

@@ -79,6 +79,9 @@ public abstract class TextureAtlasMixin {
 	@Unique
 	private final ArrayDeque<PendingAnimation> warpthread$pendingAnimations = new ArrayDeque<>();
 
+	@Unique
+	private boolean warpthread$firstDrawPending;
+
 	@Inject(method = "upload", at = @At("HEAD"))
 	private void warpthread$takePreComposited(SpriteLoader.Preparations preparations, CallbackInfo ci) {
 		this.warpthread$pendingAnimations.clear();
@@ -101,7 +104,7 @@ public abstract class TextureAtlasMixin {
 		if (!WarpThreadRuntime.isBootCompleted()
 			&& WarpThreadRuntime.layerState().isEnabled(LayerId.LAYER_2_ATLAS)
 			&& pre != null
-			&& pre.includesAnimatedFrame0()) {
+			&& pre.animated().contains(sprite)) {
 			this.warpthread$pendingAnimations.addLast(new PendingAnimation(sprite, uboSlice, stride));
 			return null;
 		}
@@ -122,6 +125,10 @@ public abstract class TextureAtlasMixin {
 
 	@Inject(method = "cycleAnimationFrames", at = @At("HEAD"))
 	private void warpthread$drainDeferredAnimations(CallbackInfo ci) {
+		if (this.warpthread$firstDrawPending) {
+			this.warpthread$firstDrawPending = false;
+			this.uploadAnimationFrames();
+		}
 		if (!WarpThreadRuntime.isBootCompleted() || this.warpthread$pendingAnimations.isEmpty()) {
 			return;
 		}
@@ -150,11 +157,13 @@ public abstract class TextureAtlasMixin {
 
 	@Inject(method = "clearTextureData", at = @At("HEAD"))
 	private void warpthread$clearPendingOnClear(CallbackInfo ci) {
+		this.warpthread$firstDrawPending = false;
 		this.warpthread$pendingAnimations.clear();
 	}
 
 	@Inject(method = "close", at = @At("HEAD"))
 	private void warpthread$clearPendingOnClose(CallbackInfo ci) {
+		this.warpthread$firstDrawPending = false;
 		this.warpthread$pendingAnimations.clear();
 	}
 
@@ -176,17 +185,9 @@ public abstract class TextureAtlasMixin {
 
 		AtlasPreCompositeCache.PreCompositedAtlas preEntry = this.warpthread$preComposited;
 		NativeImage[] pre = preEntry != null ? preEntry.levels() : null;
-		boolean includesAnimatedFrame0 = preEntry != null && preEntry.includesAnimatedFrame0();
 		if (pre != null && pre.length == this.mipLevelCount) {
 			this.warpthread$preComposited = null;
-			int uploadedCount = includesAnimatedFrame0 ? this.sprites.size() : 0;
-			if (!includesAnimatedFrame0) {
-				for (int i = 0; i < this.sprites.size(); i++) {
-					if (!this.sprites.get(i).contents().isAnimated()) {
-						uploadedCount++;
-					}
-				}
-			}
+			int uploadedCount = this.sprites.size() - this.animatedTexturesStates.size();
 			long t0 = System.nanoTime();
 			long writeNanos = 0L;
 			long animNanos = 0L;
@@ -215,10 +216,14 @@ public abstract class TextureAtlasMixin {
 				pre = null;
 			}
 			if (pre != null) {
-				if (!includesAnimatedFrame0) {
+				// Sprites that are not in the image still have to draw themselves. That makes the driver finish the
+				// upload first, so while the loading screen is up it waits for the next tick.
+				if (WarpThreadRuntime.isBootCompleted()) {
 					long a0 = System.nanoTime();
 					this.uploadAnimationFrames();
 					animNanos = System.nanoTime() - a0;
+				} else {
+					this.warpthread$firstDrawPending = true;
 				}
 				long elapsedNanos = System.nanoTime() - t0;
 				AtlasCacheService service = WarpThreadRuntime.atlasCacheService();
@@ -228,9 +233,8 @@ public abstract class TextureAtlasMixin {
 				double elapsedMs = elapsedNanos / 1_000_000.0;
 				if (uploadedCount >= 1000 || elapsedMs >= 25.0) {
 					WarpThread.LOGGER.info(
-						"[WarpThread] FastAtlasUpload (pre-composited) uploaded {} {} sprites for {} ({}x{}, mips={}) in {} ms (writeMs={}, animMs={}, deferredAnim={}).",
+						"[WarpThread] FastAtlasUpload (pre-composited) uploaded {} sprites for {} ({}x{}, mips={}) in {} ms (writeMs={}, animMs={}, deferredAnim={}).",
 						uploadedCount,
-						includesAnimatedFrame0 ? "total" : "static",
 						this.location, this.width, this.height, this.mipLevelCount,
 						String.format(Locale.ROOT, "%.1f", elapsedMs),
 						String.format(Locale.ROOT, "%.1f", writeNanos / 1_000_000.0),

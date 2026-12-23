@@ -3,21 +3,17 @@ package shroototem.warpthread.mixin;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
-import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicLong;
 import net.minecraft.server.packs.resources.PreparableReloadListener;
 import net.minecraft.server.packs.resources.SimpleReloadInstance;
-import net.minecraft.util.Util;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Coerce;
 import org.spongepowered.asm.mixin.injection.Redirect;
-import shroototem.warpthread.WarpThread;
 import shroototem.warpthread.WarpThreadRuntime;
-import shroototem.warpthread.layer0.LayerId;
 
 @Mixin(SimpleReloadInstance.class)
 public abstract class SimpleReloadInstanceMixin {
@@ -89,32 +85,6 @@ public abstract class SimpleReloadInstanceMixin {
 	) {
 		if (WarpThreadRuntime.isBootCompleted()) {
 			return warpthread$invokeFactory(factory, sharedState, barrier, listener, backgroundExecutor, gameExecutor);
-		}
-		if (WarpThreadRuntime.layerState().isEnabled(LayerId.LAYER_2_ATLAS)
-			&& (Object) this.getClass() == SimpleReloadInstance.class
-			&& "guideme.internal.GuideReloadListener".equals(listener.getClass().getName())) {
-			WarpThread.LOGGER.info("[WarpThread] Deferring GuideME Reload Listener to background post-title-screen completion.");
-			CompletableFuture<Object> barrierDone = barrier.wait(null);
-			PreparableReloadListener.PreparationBarrier immediateBarrier = new PreparableReloadListener.PreparationBarrier() {
-				@Override
-				public <T> CompletableFuture<T> wait(T preparedObject) {
-					return CompletableFuture.completedFuture(preparedObject);
-				}
-			};
-			Executor deferredApplyExecutor = r -> barrierDone.thenRun(() -> gameExecutor.execute(r));
-			long bgStart = System.nanoTime();
-			listener.reload(sharedState, Util.backgroundExecutor(), immediateBarrier, deferredApplyExecutor)
-				.whenComplete((_, err) -> {
-					if (err != null) {
-						WarpThread.LOGGER.warn("[WarpThread] Deferred GuideME reload failed: {}", err.getMessage());
-					} else {
-						double ms = (System.nanoTime() - bgStart) / 1_000_000.0;
-						WarpThread.LOGGER.info("[WarpThread] Deferred GuideME reload completed in background in {} ms.",
-							String.format(Locale.ROOT, "%.1f", ms));
-					}
-				});
-			WarpThreadRuntime.profiler().recordReloadListener(listener.getName() + " (deferred)", 0.0, 0.0, 0.0);
-			return barrierDone;
 		}
 		long startNanos = System.nanoTime();
 		AtomicLong prepEndNanos = new AtomicLong(-1L);
