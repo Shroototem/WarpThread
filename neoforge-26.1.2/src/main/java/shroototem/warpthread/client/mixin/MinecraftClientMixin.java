@@ -1,6 +1,7 @@
 package shroototem.warpthread.client.mixin;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.TitleScreen;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -43,6 +44,11 @@ public abstract class MinecraftClientMixin {
 				WarpThreadRuntime.profiler().recordInitPhase("MC." + name, ms);
 			}
 		}
+	}
+
+	@Inject(method = "onGameLoadFinished", at = @At("RETURN"), require = 0)
+	private void warpthread$onGameLoaded(CallbackInfo ci) {
+		WarpThreadRuntime.onGameLoaded(((Minecraft) (Object) this).screen instanceof TitleScreen);
 	}
 
 	@Inject(method = "<init>", at = @At("HEAD"))

@@ -7,11 +7,13 @@ import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 import shroototem.warpthread.WarpThreadRuntime;
 import shroototem.warpthread.layer0.LoaderTransformCache;
+import shroototem.warpthread.layer1.ResourceLookupFilter;
 
 public final class WarpThreadMixinPlugin implements IMixinConfigPlugin {
 	@Override
 	public void onLoad(String mixinPackage) {
 		LoaderTransformCache.install(WarpThreadMixinPlugin.class.getClassLoader());
+		ResourceLookupFilter.install(WarpThreadMixinPlugin.class.getClassLoader());
 		WarpThreadRuntime.recordPreBootUptime();
 	}
 

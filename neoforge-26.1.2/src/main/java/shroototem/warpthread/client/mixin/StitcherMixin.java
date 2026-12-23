@@ -1,6 +1,7 @@
 package shroototem.warpthread.client.mixin;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -69,12 +70,15 @@ public abstract class StitcherMixin<T extends Stitcher.Entry> {
 			this.warpthread$packedResult = null;
 			return;
 		}
-		List<SkylineRectPacker.Item<T>> sorted = new ArrayList<>(this.warpthread$items);
-		sorted.sort(
+		@SuppressWarnings("unchecked")
+		SkylineRectPacker.Item<T>[] items = this.warpthread$items.toArray(new SkylineRectPacker.Item[0]);
+		// Large atlases hold tens of thousands of sprites. The parallel sort is stable as well, so the order is the same.
+		Arrays.parallelSort(items,
 			Comparator.<SkylineRectPacker.Item<T>>comparingInt(it -> -it.height())
 				.thenComparingInt(it -> -it.width())
 				.thenComparing(it -> it.entry().name())
 		);
+		List<SkylineRectPacker.Item<T>> sorted = Arrays.asList(items);
 		long t0 = System.nanoTime();
 		SkylineRectPacker.PackResult result = SkylineRectPacker.pack(sorted, this.maxWidth, this.maxHeight);
 		if (result == null) {

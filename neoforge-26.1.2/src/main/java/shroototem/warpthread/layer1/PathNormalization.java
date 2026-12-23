@@ -88,6 +88,10 @@ public final class PathNormalization {
 
 	private static String collapseSlashes(String input, boolean stripLeading) {
 		int len = input.length();
+		// Nearly every path is clean already.
+		if (input.indexOf("//") < 0 && !(stripLeading && len > 0 && input.charAt(0) == '/')) {
+			return input;
+		}
 		StringBuilder sb = new StringBuilder(len);
 		boolean prevSlash = stripLeading;
 		for (int i = 0; i < len; i++) {

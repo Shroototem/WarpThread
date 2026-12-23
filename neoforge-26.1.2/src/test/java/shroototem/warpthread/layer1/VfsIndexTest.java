@@ -98,14 +98,16 @@ class VfsIndexTest {
 				// Class entry outside assets/data is not indexed.
 				assertEquals(Optional.empty(), service.getResource(archiveId, "com/example/TestClass.class"));
 
-				// Namespaces exclude invalid uppercase BAD_NS and cache on subsequent calls.
+				// Namespaces exclude invalid uppercase BAD_NS and are ready once prepared.
+				service.prepareNamespaces();
 				Set<String> clientNs = service.getNamespaces(archiveId, "", PackType.CLIENT_RESOURCES);
 				assertEquals(Set.of("testmod"), clientNs);
-				assertEquals(0L, service.namespaceCacheHits());
-				assertEquals(Set.of("testmod"), service.getNamespaces(archiveId, "", PackType.CLIENT_RESOURCES));
 				assertEquals(1L, service.namespaceCacheHits());
+				assertEquals(Set.of("testmod"), service.getNamespaces(archiveId, "", PackType.CLIENT_RESOURCES));
+				assertEquals(2L, service.namespaceCacheHits());
 
 				assertEquals(Set.of("testmod"), service.getNamespaces(archiveId, "", PackType.SERVER_DATA));
+				assertEquals(2L, service.namespaceCacheHits());
 				assertEquals(Set.of("testmod"), service.getNamespaces(archiveId, "overlay_1", PackType.CLIENT_RESOURCES));
 
 				// Hot asset read (JSON) must increment hotAssetHits and return exact bytes.

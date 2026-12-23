@@ -4,10 +4,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Predicate;
 import org.slf4j.Logger;
 import shroototem.warpthread.layer0.ArenaCacheManager;
@@ -19,11 +22,17 @@ import shroototem.warpthread.layer0.ModpackFingerprint;
  * Loads the classes that the previous start needed on background threads, so that they are ready when the
  * game gets to them. Classes are loaded but not initialized, so none of their own code runs early.
  *
+ * <p>The JVM also has to check and link every class before its first use. Two more threads do that for the
+ * loaded classes, in the order in which the game will need them.
+ *
  * <p>Classes that mixins change all have to go through one lock. A single thread handles those, so that the
  * game never has to queue behind several of ours.
  */
 public final class NeoForgeClassPreloader {
 	private static final int MIN_CPUS = 4;
+	private static final int MIN_CPUS_FOR_LINKING = 8;
+	private static final int LINK_WORKERS = 2;
+	private static final long LINK_WAIT_NANOS = 200_000L;
 
 	private final ArenaCacheManager cacheManager;
 	private final ModpackFingerprint fingerprint;
@@ -34,6 +43,8 @@ public final class NeoForgeClassPreloader {
 	private final AtomicLong elapsedNanos = new AtomicLong(0L);
 	private volatile boolean stopped;
 	private volatile List<String> previousOrder = List.of();
+	/** The listed classes that are loaded, or could not be. */
+	private final Set<String> handled = ConcurrentHashMap.newKeySet();
 
 	public NeoForgeClassPreloader(ArenaCacheManager cacheManager, ModpackFingerprint fingerprint, Logger logger) {
 		this.cacheManager = cacheManager;
@@ -79,6 +90,12 @@ public final class NeoForgeClassPreloader {
 				finished.run();
 			});
 		}
+		if (Runtime.getRuntime().availableProcessors() >= MIN_CPUS_FOR_LINKING) {
+			AtomicInteger linkCursor = new AtomicInteger();
+			for (int i = 0; i < LINK_WORKERS; i++) {
+				startWorker("WarpThread-ClassLink-" + (i + 1), loader, () -> linkAll(order, linkCursor, loader));
+			}
+		}
 		loadAll(mixed, new AtomicInteger(), loader);
 		finished.run();
 	}
@@ -91,6 +108,25 @@ public final class NeoForgeClassPreloader {
 			} catch (ClassNotFoundException | LinkageError | RuntimeException _) {
 				// Whoever really needs the class gets the same error again.
 				this.failedCount.increment();
+			}
+			this.handled.add(names.get(i));
+		}
+	}
+
+	private void linkAll(List<String> names, AtomicInteger cursor, ClassLoader loader) {
+		for (int i = cursor.getAndIncrement(); i < names.size(); i = cursor.getAndIncrement()) {
+			String name = names.get(i);
+			while (!this.handled.contains(name) && !this.stopped) {
+				LockSupport.parkNanos(LINK_WAIT_NANOS);
+			}
+			if (this.stopped) {
+				return;
+			}
+			try {
+				// Asking for the constructors links the class but does not initialize it.
+				Class.forName(name, false, loader).getConstructors();
+			} catch (ClassNotFoundException | LinkageError | RuntimeException _) {
+				// Whoever really needs the class gets the same error again.
 			}
 		}
 	}
@@ -117,6 +153,7 @@ public final class NeoForgeClassPreloader {
 		recorder.stop();
 		Thread writer = new Thread(() -> {
 			try {
+				LoaderTransformCache.saveMixinClasses();
 				List<String> order = recorder.updatedOrder(this.previousOrder).orElse(null);
 				if (order != null) {
 					ClassOrderCache.write(this.cacheManager, this.fingerprint, order);

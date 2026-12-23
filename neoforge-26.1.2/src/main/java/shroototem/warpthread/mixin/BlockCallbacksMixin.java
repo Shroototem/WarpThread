@@ -1,9 +1,12 @@
 package shroototem.warpthread.mixin;
 
+import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
+import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Set;
 import net.minecraft.core.Registry;
 import net.minecraft.world.level.block.Block;
+import net.neoforged.neoforge.registries.GameData;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -28,6 +31,7 @@ public abstract class BlockCallbacksMixin {
 	@Inject(method = "onBake", at = @At("HEAD"))
 	private void warpthread$deferBlockStateCaches(Registry<Block> registry, CallbackInfo ci) {
 		this.warpthread$bakeStartNanos = System.nanoTime();
+		warpthread$makeRoomForStates(registry);
 		if (!WarpThreadRuntime.layerState().isEnabled(LayerId.LAYER_0_CORE)
 			|| this.addedBlocks == null
 			|| this.addedBlocks.isEmpty()) {
@@ -45,6 +49,22 @@ public abstract class BlockCallbacksMixin {
 			"[WarpThread] Deferred BlockState.initCache (lazy on-demand): blocks={}, states={} in {} ms.",
 			blocks, states, String.format(Locale.ROOT, "%.1f", ms)
 		);
+	}
+
+	/** The game gives every block state a number next. Without this its map grows and moves everything again and again. */
+	@Unique
+	private static void warpthread$makeRoomForStates(Registry<Block> registry) {
+		int states = 0;
+		for (Block block : registry) {
+			states += block.getStateDefinition().getPossibleStates().size();
+		}
+		IdMapperAccessor mapper = (IdMapperAccessor) GameData.getBlockStateIDMap();
+		if (mapper.warpthread$ids() instanceof Reference2IntOpenHashMap<?> ids) {
+			ids.ensureCapacity(states);
+		}
+		if (mapper.warpthread$things() instanceof ArrayList<?> things) {
+			things.ensureCapacity(states);
+		}
 	}
 
 	@Inject(method = "onBake", at = @At("RETURN"))

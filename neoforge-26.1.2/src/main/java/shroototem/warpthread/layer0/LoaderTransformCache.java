@@ -1,6 +1,9 @@
 package shroototem.warpthread.layer0;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -12,13 +15,17 @@ import net.neoforged.fml.classloading.transformation.ClassProcessorSet;
 import net.neoforged.fml.classloading.transformation.ClassTransformer;
 import net.neoforged.fml.classloading.transformation.TransformingClassLoader;
 import net.neoforged.fml.common.asm.AccessTransformerService;
+import net.neoforged.fml.loading.FMLPaths;
 import net.neoforged.fml.loading.mixin.FMLMixinClassProcessor;
+import net.neoforged.fml.loading.mixin.FMLMixinService;
 import net.neoforged.neoforgespi.transformation.ClassProcessor;
 import net.neoforged.neoforgespi.transformation.ProcessorName;
 import org.objectweb.asm.Type;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.transformer.IMixinTransformer;
+import org.spongepowered.asm.service.MixinService;
+import shroototem.warpthread.WarpThread;
 
 /**
  * Removes costs FML pays again for every class and every mod event: rebuilding the access transformer target
@@ -34,6 +41,7 @@ public final class LoaderTransformCache {
 
 	private static volatile IndexedMixinTransformer mixinTransformer;
 	private static volatile ClassLoadRecorder recorder;
+	private static volatile MixinClassPrefetch mixinPrefetch;
 
 	private LoaderTransformCache() {
 	}
@@ -80,6 +88,7 @@ public final class LoaderTransformCache {
 			replaced = withRecorder(replaced);
 			sortedField.set(set, replaced);
 			boolean silenced = DiscardedTraceLogging.silence();
+			prefetchMixinClasses();
 			LOGGER.info("[WarpThread] Class loading: access transformer index {}, mixin target index {}, {} of {} class processor names cached, unwritten event traces {} ({} ms)",
 				indexed ? "on" : "off", mixinIndexed ? "on" : "off", renamed, sorted.size(), silenced ? "off" : "kept", (System.nanoTime() - start) / 1_000_000L);
 		} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
@@ -118,6 +127,42 @@ public final class LoaderTransformCache {
 		} catch (ReflectiveOperationException | RuntimeException e) {
 			LOGGER.warn("[WarpThread] Mixin target index is off, Mixin looks different than expected", e);
 			return false;
+		}
+	}
+
+	/** Starts parsing the classes that Mixin read last time. Skipped if the last start did not finish. */
+	private static void prefetchMixinClasses() {
+		if (!(MixinService.getService() instanceof FMLMixinService service)) {
+			return;
+		}
+		Path cacheDir = cacheDir();
+		MixinClassPrefetch prefetch = new MixinClassPrefetch(service.getBytecodeProvider());
+		if (!Files.exists(cacheDir.resolve(ArenaCacheManager.BOOT_MARKER_FILE))) {
+			prefetch.start(MixinClassPrefetch.read(cacheDir.resolve(MixinClassPrefetch.FILE)), Runtime.getRuntime().availableProcessors());
+		}
+		service.setBytecodeProvider(prefetch);
+		mixinPrefetch = prefetch;
+	}
+
+	private static Path cacheDir() {
+		return FMLPaths.GAMEDIR.get().toAbsolutePath().normalize().resolve(".cache").resolve(WarpThread.MOD_ID);
+	}
+
+	/** Remembers what Mixin read in this start for the next one. */
+	public static void saveMixinClasses() {
+		MixinClassPrefetch prefetch = mixinPrefetch;
+		if (prefetch == null) {
+			return;
+		}
+		prefetch.stop();
+		Path file = cacheDir().resolve(MixinClassPrefetch.FILE);
+		List<String> keys = prefetch.requested();
+		try {
+			if (!keys.equals(MixinClassPrefetch.read(file))) {
+				MixinClassPrefetch.write(file, keys);
+			}
+		} catch (IOException e) {
+			LOGGER.warn("[WarpThread] Could not save the list of classes Mixin reads: {}", e.toString());
 		}
 	}
 
