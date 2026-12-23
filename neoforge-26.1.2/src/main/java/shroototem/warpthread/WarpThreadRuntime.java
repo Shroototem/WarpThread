@@ -24,7 +24,6 @@ import shroototem.warpthread.layer0.ArenaCacheManager;
 import shroototem.warpthread.layer0.BackgroundResource;
 import shroototem.warpthread.layer0.BinaryHeader;
 import shroototem.warpthread.layer0.BootHistory;
-import shroototem.warpthread.layer0.CrashWatchdog;
 import shroototem.warpthread.layer0.FingerprintInputs;
 import shroototem.warpthread.layer0.LayerId;
 import shroototem.warpthread.layer0.LayerState;
@@ -56,7 +55,6 @@ public final class WarpThreadRuntime {
 	private static final BackgroundResource<VfsService> VFS = new BackgroundResource<>();
 
 	private static volatile ArenaCacheManager cacheManager;
-	private static volatile CrashWatchdog crashWatchdog;
 	private static volatile ModpackFingerprint currentFingerprint;
 	private static volatile AtlasCacheService atlasCacheService;
 	private static volatile ModelBinaryCache modelBinaryCache;
@@ -215,15 +213,6 @@ public final class WarpThreadRuntime {
 			));
 			currentFingerprint = fingerprint;
 
-			CrashWatchdog watchdog = new CrashWatchdog(cacheDir, LOGGER);
-			crashWatchdog = watchdog;
-			CrashWatchdog.RecoveryReport recovery = watchdog.beginBoot(LAYER_STATE, manager, fingerprint);
-
-			if (recovery.previousCrashDetected()) {
-				LOGGER.warn("[WarpThread] Crash recovery completed (crashedLayer={}, consecutiveCrashes={}, allDisabled={}).",
-					recovery.crashedLayer(), recovery.consecutiveCrashes(), recovery.allOptimizationsDisabled());
-			}
-
 			Path fpFile = manager.resolve(ArenaCacheManager.FINGERPRINT_FILE);
 			ModpackFingerprint stored = ModpackFingerprint.load(fpFile).orElse(null);
 			boolean fingerprintMismatch = !fingerprint.equals(stored);
@@ -257,7 +246,6 @@ public final class WarpThreadRuntime {
 				atlasCacheService = new AtlasCacheService(manager, fingerprint, LAYER_STATE, LOGGER);
 			}
 
-			watchdog.recordActiveLayer(CrashWatchdog.highestActiveLayer(LAYER_STATE));
 			LOGGER.info("[WarpThread] NeoForge early init complete (Layers 0/1/2/3/4 active; Layer 5 skipped on FML pipeline).");
 		} catch (Throwable t) {
 			LOGGER.warn("[WarpThread] Unexpected error during early init; falling back to vanilla startup.", t);
@@ -399,13 +387,9 @@ public final class WarpThreadRuntime {
 
 	/**
 	 * The game has loaded and shows its first screen. That need not be the title screen: it can be a notice, a
-	 * world, or a mod's own menu, and none of those means the start went wrong.
+	 * world, or a mod's own menu, and the start is over then as well.
 	 */
 	public static void onGameLoaded(boolean titleScreenNext) {
-		CrashWatchdog watchdog = crashWatchdog;
-		if (watchdog != null) {
-			watchdog.markBootSucceeded();
-		}
 		if (!titleScreenNext) {
 			onBootReady("Client First Screen");
 		}
@@ -436,11 +420,6 @@ public final class WarpThreadRuntime {
 			atlasToClear.clearPreloaded();
 		}
 
-		CrashWatchdog wd = crashWatchdog;
-		if (wd != null) {
-			wd.markBootSucceeded();
-		}
-
 		StringBuilder extra = new StringBuilder(256);
 		VfsService vfs = vfsService();
 		extra.append(vfs != null ? vfs.formatStats() : "Layer 1 VFS Stats      : inactive");
@@ -469,7 +448,7 @@ public final class WarpThreadRuntime {
 			banner = history.formatBanner();
 		}
 
-		LOGGER.info("[WarpThread] Ready at {}. Boot watchdog cleared.", readyPoint);
+		LOGGER.info("[WarpThread] Ready at {}.", readyPoint);
 		PROFILER.logSummary(LOGGER, banner, extra.toString());
 	}
 

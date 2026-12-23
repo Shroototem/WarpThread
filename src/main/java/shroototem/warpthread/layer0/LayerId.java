@@ -1,7 +1,7 @@
 package shroototem.warpthread.layer0;
 
 public enum LayerId {
-	LAYER_0_CORE("Layer 0 (Core/Profiler/Watchdog)"),
+	LAYER_0_CORE("Layer 0 (Core/Profiler)"),
 	LAYER_1_VFS("Layer 1 (Persistent VFS Index)"),
 	LAYER_2_ATLAS("Layer 2 (Atlas Cache & Startup Trims)"),
 	LAYER_3_PREFETCH("Layer 3 (Background Class Prefetch)"),

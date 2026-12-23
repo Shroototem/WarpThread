@@ -19,7 +19,6 @@ import org.slf4j.LoggerFactory;
 import shroototem.warpthread.layer0.ArenaCacheManager;
 import shroototem.warpthread.layer0.BinaryHeader;
 import shroototem.warpthread.layer0.BootHistory;
-import shroototem.warpthread.layer0.CrashWatchdog;
 import shroototem.warpthread.layer0.FingerprintInputs;
 import shroototem.warpthread.layer0.LayerId;
 import shroototem.warpthread.layer0.LayerState;
@@ -49,7 +48,6 @@ public final class WarpThreadRuntime {
 	private static final AtomicBoolean DFU_WARMUP_STARTED = new AtomicBoolean(false);
 
 	private static volatile ArenaCacheManager cacheManager;
-	private static volatile CrashWatchdog crashWatchdog;
 	private static volatile ModpackFingerprint currentFingerprint;
 	private static volatile VfsService vfsService;
 	private static volatile AtlasCacheService atlasCacheService;
@@ -168,15 +166,6 @@ public final class WarpThreadRuntime {
 			));
 			currentFingerprint = fingerprint;
 
-			CrashWatchdog watchdog = new CrashWatchdog(cacheDir, LOGGER);
-			crashWatchdog = watchdog;
-			CrashWatchdog.RecoveryReport recovery = watchdog.beginBoot(LAYER_STATE, manager, fingerprint);
-
-			if (recovery.previousCrashDetected()) {
-				LOGGER.warn("[WarpThread] Crash recovery completed (crashedLayer={}, consecutiveCrashes={}, allDisabled={}).",
-					recovery.crashedLayer(), recovery.consecutiveCrashes(), recovery.allOptimizationsDisabled());
-			}
-
 			// Invalidate all stale data caches if the modpack fingerprint changed since last launch.
 			Path fpFile = manager.resolve(ArenaCacheManager.FINGERPRINT_FILE);
 			ModpackFingerprint stored = ModpackFingerprint.load(fpFile).orElse(null);
@@ -282,8 +271,6 @@ public final class WarpThreadRuntime {
 					LOGGER
 				);
 			}
-
-			watchdog.recordActiveLayer(CrashWatchdog.highestActiveLayer(LAYER_STATE));
 		} catch (Throwable t) {
 			LOGGER.warn("[WarpThread] Unexpected error during preLaunch; falling back to vanilla startup.", t);
 			LAYER_STATE.disableAllOptimizations("preLaunch failure: " + t.getMessage());
@@ -432,11 +419,6 @@ public final class WarpThreadRuntime {
 
 		triggerDeferredDfuIfNeeded();
 
-		CrashWatchdog wd = crashWatchdog;
-		if (wd != null) {
-			wd.markBootSucceeded();
-		}
-
 		StringBuilder extra = new StringBuilder(256);
 		VfsService vfs = vfsService;
 		extra.append(vfs != null ? vfs.formatStats() : "Layer 1 VFS Stats      : inactive");
@@ -467,7 +449,7 @@ public final class WarpThreadRuntime {
 			banner = history.formatBanner();
 		}
 
-		LOGGER.info("[WarpThread] Ready at {}. Boot watchdog cleared.", readyPoint);
+		LOGGER.info("[WarpThread] Ready at {}.", readyPoint);
 		PROFILER.logSummary(LOGGER, banner, extra.toString());
 	}
 

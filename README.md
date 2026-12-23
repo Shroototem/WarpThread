@@ -9,7 +9,6 @@
   <img alt="NeoForge 26.1.2" src="https://img.shields.io/badge/NeoForge-26.1.2-257de0?style=flat-square">
   <img alt="Fabric 26.2" src="https://img.shields.io/badge/Fabric-26.2-257de0?style=flat-square">
   <img alt="Java 25" src="https://img.shields.io/badge/Java-25-666666?style=flat-square">
-  <a href="https://github.com/Shroototem/WarpThread/actions/workflows/build.yml"><img alt="Build status" src="https://img.shields.io/github/actions/workflow/status/Shroototem/WarpThread/build.yml?style=flat-square"></a>
 </p>
 
 ## Timings
@@ -32,7 +31,6 @@ Seconds from Java starting to the main menu, on NeoForge with a 442-mod pack (FT
 - **Loads ahead.** The classes your last start needed are loaded in the background while the game is still busy. *(NeoForge)*
 - **Skips repeated work.** Checks that normally run for every class only run where they matter. *(NeoForge)*
 - **Notices changes.** Add, remove or update a mod and the saved data is rebuilt by itself.
-- **Plays it safe.** If a start doesn't finish, the next one turns parts of WarpThread off. After two in a row, it sits the next one out.
 
 ## Install
 

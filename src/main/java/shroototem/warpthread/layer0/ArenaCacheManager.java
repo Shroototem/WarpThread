@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class ArenaCacheManager implements AutoCloseable {
-	public static final String BOOT_MARKER_FILE = ".boot_in_progress";
 	public static final String BOOT_HISTORY_FILE = "boot_history.dat";
 	public static final String FINGERPRINT_FILE = "fingerprint.dat";
 	public static final String VFS_INDEX_FILE = "vfs_index.bin";
@@ -166,14 +165,6 @@ public final class ArenaCacheManager implements AutoCloseable {
 		}
 		try (DirectoryStream<Path> stream = Files.newDirectoryStream(this.cacheDir)) {
 			for (Path entry : stream) {
-				Path namePath = entry.getFileName();
-				if (namePath == null) {
-					continue;
-				}
-				String name = namePath.toString();
-				if (BOOT_MARKER_FILE.equals(name)) {
-					continue;
-				}
 				if (Files.isRegularFile(entry)) {
 					try {
 						Files.deleteIfExists(entry);

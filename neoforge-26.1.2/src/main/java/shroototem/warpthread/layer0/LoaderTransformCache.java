@@ -2,7 +2,6 @@ package shroototem.warpthread.layer0;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -130,16 +129,13 @@ public final class LoaderTransformCache {
 		}
 	}
 
-	/** Starts parsing the classes that Mixin read last time. Skipped if the last start did not finish. */
+	/** Starts parsing the classes that Mixin read last time. */
 	private static void prefetchMixinClasses() {
 		if (!(MixinService.getService() instanceof FMLMixinService service)) {
 			return;
 		}
-		Path cacheDir = cacheDir();
 		MixinClassPrefetch prefetch = new MixinClassPrefetch(service.getBytecodeProvider());
-		if (!Files.exists(cacheDir.resolve(ArenaCacheManager.BOOT_MARKER_FILE))) {
-			prefetch.start(MixinClassPrefetch.read(cacheDir.resolve(MixinClassPrefetch.FILE)), Runtime.getRuntime().availableProcessors());
-		}
+		prefetch.start(MixinClassPrefetch.read(cacheDir().resolve(MixinClassPrefetch.FILE)), Runtime.getRuntime().availableProcessors());
 		service.setBytecodeProvider(prefetch);
 		mixinPrefetch = prefetch;
 	}
