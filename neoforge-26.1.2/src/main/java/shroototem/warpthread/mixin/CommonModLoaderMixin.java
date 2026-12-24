@@ -1,5 +1,8 @@
 package shroototem.warpthread.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import java.util.concurrent.Executor;
 import net.neoforged.neoforge.internal.CommonModLoader;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -7,6 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import shroototem.warpthread.WarpThreadRuntime;
+import shroototem.warpthread.layer0.ModBuildOrder;
 
 @Mixin(CommonModLoader.class)
 public abstract class CommonModLoaderMixin {
@@ -48,6 +52,22 @@ public abstract class CommonModLoaderMixin {
 	@Inject(method = "begin(Ljava/lang/Runnable;Z)V", at = @At(value = "INVOKE", target = TARGET_GATHER, shift = At.Shift.AFTER))
 	private static void warpthread$afterModConstruction(Runnable task, boolean datagen, CallbackInfo ci) {
 		warpthread$markEnd(0, "ModConstruction");
+	}
+
+	@WrapOperation(method = "begin(Ljava/lang/Runnable;Z)V", at = @At(value = "INVOKE", target = TARGET_GATHER), require = 0)
+	private static void warpthread$buildLongestChainFirst(
+		Executor syncExecutor,
+		Executor parallelExecutor,
+		Runnable periodicTask,
+		Operation<Void> original
+	) {
+		ModBuildOrder order = WarpThreadRuntime.createModBuildOrder(parallelExecutor);
+		if (order == null) {
+			original.call(syncExecutor, parallelExecutor, periodicTask);
+			return;
+		}
+		original.call(syncExecutor, order.executor(), order.startingWith(periodicTask));
+		order.save();
 	}
 
 	@Inject(method = "begin(Ljava/lang/Runnable;Z)V", at = @At(value = "INVOKE", target = TARGET_RUN_INIT, ordinal = 0, shift = At.Shift.BEFORE))

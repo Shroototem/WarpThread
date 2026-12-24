@@ -7,6 +7,9 @@ import org.slf4j.LoggerFactory;
  * At startup the game writes one crash report and throws it away, so that everything a real one needs is loaded.
  * Most of that time goes into asking the operating system about the hardware. Only that part is put off here and
  * then done on another thread, once the game is finished with the report. Real crash reports are not affected.
+ *
+ * <p>With a client, the whole practice report waits until the first screen is up. By then nearly everything it
+ * needs is loaded anyway, so it is over in a moment. A crash before that writes a full report as well.
  */
 public final class HardwareReportDelay {
 	private static final Logger LOGGER = LoggerFactory.getLogger("warpthread");
@@ -14,8 +17,26 @@ public final class HardwareReportDelay {
 
 	private static volatile Thread practising;
 	private static Runnable delayed;
+	private static Runnable postponed;
 
 	private HardwareReportDelay() {
+	}
+
+	/** Keeps {@code practiceReport} for {@link #runPostponed}. */
+	public static synchronized void postpone(Runnable practiceReport) {
+		postponed = practiceReport;
+	}
+
+	/** Writes the postponed practice report, if there is one. Must be called on the game's main thread. */
+	public static void runPostponed() {
+		Runnable practiceReport;
+		synchronized (HardwareReportDelay.class) {
+			practiceReport = postponed;
+			postponed = null;
+		}
+		if (practiceReport != null) {
+			runPractice(practiceReport);
+		}
 	}
 
 	/** Runs {@code practiceReport} on this thread, and what it put off on another one afterwards. */

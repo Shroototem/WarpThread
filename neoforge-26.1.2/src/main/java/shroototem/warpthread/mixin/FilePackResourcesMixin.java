@@ -1,10 +1,15 @@
 package shroototem.warpthread.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import java.io.File;
 import java.io.InputStream;
 import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.server.packs.FilePackResources;
 import net.minecraft.server.packs.PackLocationInfo;
 import net.minecraft.server.packs.PackResources;
@@ -30,6 +35,9 @@ public abstract class FilePackResourcesMixin {
 
 	@Unique
 	private Path warpthread$archivePath;
+
+	@Unique
+	private final Map<PackType, Set<String>> warpthread$namespaces = new ConcurrentHashMap<>();
 
 	@Inject(method = "<init>", at = @At("TAIL"))
 	private void warpthread$captureArchivePath(
@@ -85,6 +93,20 @@ public abstract class FilePackResourcesMixin {
 		if (namespaces != null) {
 			cir.setReturnValue(namespaces);
 		}
+	}
+
+	/** A pack is asked twice in a row, and looks through its whole file each time if it is not in the index. */
+	@WrapMethod(method = "getNamespaces(Lnet/minecraft/server/packs/PackType;)Ljava/util/Set;", require = 0)
+	private Set<String> warpthread$rememberNamespaces(PackType packType, Operation<Set<String>> original) {
+		if (WarpThreadRuntime.isBootCompleted()) {
+			return original.call(packType);
+		}
+		Set<String> known = this.warpthread$namespaces.get(packType);
+		if (known == null) {
+			known = Set.copyOf(original.call(packType));
+			this.warpthread$namespaces.put(packType, known);
+		}
+		return new HashSet<>(known);
 	}
 
 	@Inject(

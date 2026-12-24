@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.util.datafix.DataFixers;
 import net.neoforged.fml.loading.FMLLoader;
@@ -24,9 +25,12 @@ import shroototem.warpthread.layer0.ArenaCacheManager;
 import shroototem.warpthread.layer0.BackgroundResource;
 import shroototem.warpthread.layer0.BinaryHeader;
 import shroototem.warpthread.layer0.BootHistory;
+import shroototem.warpthread.layer0.ClassMemoryHeadroom;
 import shroototem.warpthread.layer0.FingerprintInputs;
+import shroototem.warpthread.layer0.HardwareReportDelay;
 import shroototem.warpthread.layer0.LayerId;
 import shroototem.warpthread.layer0.LayerState;
+import shroototem.warpthread.layer0.ModBuildOrder;
 import shroototem.warpthread.layer0.ModpackFingerprint;
 import shroototem.warpthread.layer0.ModpackFingerprinter;
 import shroototem.warpthread.layer0.StartupPhase;
@@ -225,6 +229,7 @@ public final class WarpThreadRuntime {
 				fingerprint.save(fpFile);
 			}
 
+			warmGameClasses();
 			if (LAYER_STATE.isEnabled(LayerId.LAYER_3_PREFETCH)) {
 				NeoForgeClassPreloader preloader = new NeoForgeClassPreloader(manager, fingerprint, LOGGER);
 				classPreloader = preloader;
@@ -255,6 +260,35 @@ public final class WarpThreadRuntime {
 			PROFILER.endPhaseOnce(StartupPhase.PRE_LAUNCH);
 			PROFILER.beginPhaseOnce(StartupPhase.MAIN_PRE_BOOTSTRAP);
 		}
+	}
+
+	/**
+	 * Prepares the game's table of axis orders while the main thread is still busy with other things. It takes the
+	 * first blocks a tenth of a second. Only classes that need no other part of the game may be prepared like this:
+	 * two threads that prepare classes which need each other would wait for each other forever.
+	 */
+	private static void warmGameClasses() {
+		if (Runtime.getRuntime().availableProcessors() < MIN_CPUS_FOR_BACKGROUND_INDEX) {
+			return;
+		}
+		ClassLoader loader = WarpThreadRuntime.class.getClassLoader();
+		try {
+			// The only thing the table needs, and the game needs it right away too. So it is ready before both.
+			Class.forName("net.minecraft.util.Util", true, loader);
+		} catch (ClassNotFoundException | LinkageError e) {
+			LOGGER.debug("[WarpThread] Could not prepare the axis orders", e);
+			return;
+		}
+		Thread worker = new Thread(() -> {
+			try {
+				Class.forName("com.mojang.math.SymmetricGroup3", true, loader);
+			} catch (ClassNotFoundException | LinkageError e) {
+				LOGGER.debug("[WarpThread] Could not prepare the axis orders", e);
+			}
+		}, "WarpThread-GameClasses");
+		worker.setDaemon(true);
+		worker.setContextClassLoader(loader);
+		worker.start();
 	}
 
 	private static VfsService openLayer1(
@@ -408,6 +442,7 @@ public final class WarpThreadRuntime {
 		double jvmWallMs = ManagementFactory.getRuntimeMXBean().getUptime();
 		PROFILER.recordDurationMillis(StartupPhase.TOTAL_JVM_WALL, jvmWallMs);
 
+		ClassMemoryHeadroom.stop();
 		triggerDeferredDfuIfNeeded();
 
 		NeoForgeClassPreloader preloader = classPreloader;
@@ -450,6 +485,15 @@ public final class WarpThreadRuntime {
 
 		LOGGER.info("[WarpThread] Ready at {}.", readyPoint);
 		PROFILER.logSummary(LOGGER, banner, extra.toString());
+		HardwareReportDelay.runPostponed();
+	}
+
+	/** Has the mods built in a better order. Null if that is not wanted or not possible. */
+	public static ModBuildOrder createModBuildOrder(Executor workers) {
+		ArenaCacheManager manager = cacheManager;
+		return manager == null || !LAYER_STATE.isEnabled(LayerId.LAYER_0_CORE)
+			? null
+			: ModBuildOrder.create(manager.resolve(ModBuildOrder.FILE), workers);
 	}
 
 	private static void finishListings() {
