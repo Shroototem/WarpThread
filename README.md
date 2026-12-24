@@ -15,12 +15,12 @@
 
 Seconds from Java starting to the main menu, on NeoForge with a 442-mod pack (FTB Evolution 2).
 
-- **Cold start:** the first one after installing WarpThread or changing mods.
-- **Warm start:** every one after that.
+- **Cold start:** the first one after installing WarpThread.
+- **Warm start:** every one after that. The first one after changing mods comes close to it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/startup-steps-dark.svg">
-  <img alt="Startup steps with 442 mods, in seconds. Total: 22.6 on a warm start, 30.4 on a cold start, 100 without WarpThread." src="docs/startup-steps-light.svg" width="820">
+  <img alt="Startup steps with 442 mods, in seconds. Total: 23.3 on a warm start, 30.0 on a cold start, 100 without WarpThread." src="docs/startup-steps-light.svg" width="820">
 </picture>
 
 <sub>Each time comes from one to three starts. The original step times were measured in slightly faster starts (97 s) and scaled up 3% to match the 100 s average. Ryzen 9 3900X, RTX 5060 Ti, Linux, game files kept in memory. Your times will differ.</sub>
@@ -30,7 +30,7 @@ Seconds from Java starting to the main menu, on NeoForge with a 442-mod pack (FT
 - **Remembers what it can.** File lists, textures and fonts are saved after one start and reused on the next.
 - **Loads ahead.** The classes your last start needed are loaded in the background while the game is still busy. *(NeoForge)*
 - **Skips repeated work.** Checks that normally run for every class only run where they matter. *(NeoForge)*
-- **Notices changes.** Add, remove or update a mod and the saved data is rebuilt by itself.
+- **Notices changes.** Add, remove or update a mod and only the saved data that no longer fits is rebuilt.
 
 ## Install
 
