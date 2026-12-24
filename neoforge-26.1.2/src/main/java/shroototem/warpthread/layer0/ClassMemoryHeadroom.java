@@ -125,6 +125,8 @@ public final class ClassMemoryHeadroom {
 
 	/** What Java's limit must be, going by how it sets it: so that a certain share is free after each check. */
 	static final class Limit {
+		private static final double NEAR = 0.85;
+
 		private final long lowest;
 		private final double growth;
 		private long atLastCheck;
@@ -141,9 +143,9 @@ public final class ClassMemoryHeadroom {
 			this.limit = Math.max(Math.max(this.lowest, this.limit), (long) (used * this.growth));
 		}
 
-		/** Early enough for the check to finish, and not so early that it gains nothing. */
+		/** Early enough for the check to finish, and not earlier, because every check stops the game a few times. */
 		boolean isNear(long used) {
-			return used >= this.limit * 0.75 && used >= this.atLastCheck * 1.1;
+			return used >= this.limit * NEAR && used >= this.atLastCheck * 1.1;
 		}
 	}
 }

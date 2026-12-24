@@ -28,8 +28,8 @@ class ModBuildOrderTest {
 		assertTrue(limit.isNear(40L));
 		limit.raised(60L);
 		assertFalse(limit.isNear(60L));
-		assertFalse(limit.isNear(74L));
-		assertTrue(limit.isNear(76L));
+		assertFalse(limit.isNear(84L));
+		assertTrue(limit.isNear(86L));
 		limit.raised(10L);
 		assertFalse(limit.isNear(70L));
 	}

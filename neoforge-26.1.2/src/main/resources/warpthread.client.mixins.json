@@ -19,7 +19,6 @@
 		"BlockEntityRenderersMixin",
 		"MainMixin",
 		"GameNarratorMixin",
-		"LoadingOverlayMixin",
 		"TitleScreenMixin",
 		"AtlasManagerMixin",
 		"SpriteContentsMixin",

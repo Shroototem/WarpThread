@@ -26,7 +26,6 @@ public final class AtlasCacheService implements AutoCloseable {
 	private final LongAdder cacheMisses = new LongAdder();
 	private final LongAdder atlasesWritten = new LongAdder();
 	private final LongAdder spritesRestored = new LongAdder();
-	private final LongAdder overlayBypassed = new LongAdder();
 	private final LongAdder restoreNanos = new LongAdder();
 	private final LongAdder unihexHits = new LongAdder();
 	private final LongAdder unihexMisses = new LongAdder();
@@ -139,10 +138,6 @@ public final class AtlasCacheService implements AutoCloseable {
 		} catch (Throwable _) {
 			// Executor already shut down.
 		}
-	}
-
-	public void recordOverlayBypass() {
-		this.overlayBypassed.increment();
 	}
 
 	public void recordRestoreNanos(long nanos) {
@@ -291,7 +286,6 @@ public final class AtlasCacheService implements AutoCloseable {
 		if (dfu != null && dfu.warmupMillis() >= 0.0) {
 			sb.append(String.format(java.util.Locale.ROOT, ", dfuWarmupMs=%.1f", dfu.warmupMillis()));
 		}
-		sb.append(", overlayTrim=").append(this.overlayBypassed.sum() > 0);
 		if (this.preloader.preloadWallMillis() > 0.0) {
 			sb.append(String.format(
 				java.util.Locale.ROOT,

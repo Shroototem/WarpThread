@@ -45,6 +45,8 @@ public final class NeoForgeClassPreloader {
 	private volatile List<String> previousOrder = List.of();
 	/** The listed classes that are loaded, or could not be. */
 	private final Set<String> handled = ConcurrentHashMap.newKeySet();
+	/** The listed classes that no installed mod has any more. */
+	private final Set<String> gone = ConcurrentHashMap.newKeySet();
 
 	public NeoForgeClassPreloader(ArenaCacheManager cacheManager, ModpackFingerprint fingerprint, Logger logger) {
 		this.cacheManager = cacheManager;
@@ -59,7 +61,7 @@ public final class NeoForgeClassPreloader {
 		}
 		ClassLoader loader = NeoForgeClassPreloader.class.getClassLoader();
 		startWorker("WarpThread-ClassPreload", loader, () -> {
-			List<String> order = ClassOrderCache.read(this.cacheManager, this.fingerprint).orElse(List.of());
+			List<String> order = ClassOrderCache.read(this.cacheManager).orElse(List.of());
 			this.previousOrder = order;
 			// Without the index every class has to go through Mixin's lock and loading ahead only gets in the way.
 			Optional<Predicate<String>> changedByMixin = LoaderTransformCache.mixinTargets();
@@ -105,7 +107,10 @@ public final class NeoForgeClassPreloader {
 			try {
 				Class.forName(names.get(i), false, loader);
 				this.loadedCount.increment();
-			} catch (ClassNotFoundException | LinkageError | RuntimeException _) {
+			} catch (ClassNotFoundException _) {
+				this.gone.add(names.get(i));
+				this.failedCount.increment();
+			} catch (Error | RuntimeException _) {
 				// Whoever really needs the class gets the same error again.
 				this.failedCount.increment();
 			}
@@ -125,7 +130,7 @@ public final class NeoForgeClassPreloader {
 			try {
 				// Asking for the constructors links the class but does not initialize it.
 				Class.forName(name, false, loader).getConstructors();
-			} catch (ClassNotFoundException | LinkageError | RuntimeException _) {
+			} catch (ClassNotFoundException | Error | RuntimeException _) {
 				// Whoever really needs the class gets the same error again.
 			}
 		}
@@ -154,7 +159,7 @@ public final class NeoForgeClassPreloader {
 		Thread writer = new Thread(() -> {
 			try {
 				LoaderTransformCache.saveMixinClasses();
-				List<String> order = recorder.updatedOrder(this.previousOrder).orElse(null);
+				List<String> order = recorder.updatedOrder(this.previousOrder, this.gone).orElse(null);
 				if (order != null) {
 					ClassOrderCache.write(this.cacheManager, this.fingerprint, order);
 					this.logger.info("[WarpThread] Saved the load order of {} classes for the next start.", order.size());

@@ -47,13 +47,15 @@ public final class ClassLoadRecorder {
 	/**
 	 * Merges what this start loaded into the list of an earlier one.
 	 *
+	 * @param gone classes of the earlier list that do not exist any more
 	 * @return the new list, or empty if the old one is still good
 	 */
-	public Optional<List<String>> updatedOrder(Collection<String> previous) {
+	public Optional<List<String>> updatedOrder(Collection<String> previous, Collection<String> gone) {
 		Set<String> merged = new LinkedHashSet<>(previous);
 		// Mixin waits for these while everybody else may be waiting for Mixin. Loading them on another thread
 		// at the same time could make the two wait for each other.
 		boolean unsafe = merged.removeAll(this.loadedByMixin);
+		boolean shorter = merged.removeAll(gone);
 		int before = merged.size();
 		for (String name : this.loaded) {
 			if (!this.loadedByMixin.contains(name)) {
@@ -61,7 +63,7 @@ public final class ClassLoadRecorder {
 			}
 		}
 		int added = merged.size() - before;
-		if (!unsafe && (added == 0 || !previous.isEmpty() && added < WORTHWHILE_CHANGE)) {
+		if (!unsafe && !shorter && (added == 0 || !previous.isEmpty() && added < WORTHWHILE_CHANGE)) {
 			return Optional.empty();
 		}
 		return Optional.of(new ArrayList<>(merged));

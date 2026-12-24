@@ -225,7 +225,7 @@ public final class WarpThreadRuntime {
 					LOGGER.info("[WarpThread] Modpack fingerprint changed ({} -> {}); rebuilding caches.",
 						stored.toHex(), fingerprint.toHex());
 				}
-				manager.invalidateAllDataCaches();
+				manager.invalidateAfterModChange();
 				fingerprint.save(fpFile);
 			}
 

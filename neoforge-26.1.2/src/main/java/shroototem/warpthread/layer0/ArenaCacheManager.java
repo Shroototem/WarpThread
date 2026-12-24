@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class ArenaCacheManager implements AutoCloseable {
@@ -162,14 +163,26 @@ public final class ArenaCacheManager implements AutoCloseable {
 		}
 	}
 
+	/**
+	 * Deletes everything that has to match the installed mods exactly. What only says where to begin is kept: it
+	 * is still right for all mods that stayed the same, and whatever is wrong in it is ignored.
+	 */
+	public void invalidateAfterModChange() {
+		invalidateAllExcept(Set.of(CLASS_ORDER_FILE, ModBuildOrder.FILE, MixinClassPrefetch.FILE));
+	}
+
 	public void invalidateAllDataCaches() {
+		invalidateAllExcept(Set.of());
+	}
+
+	private void invalidateAllExcept(Set<String> kept) {
 		closeAll();
 		if (!Files.isDirectory(this.cacheDir)) {
 			return;
 		}
 		try (DirectoryStream<Path> stream = Files.newDirectoryStream(this.cacheDir)) {
 			for (Path entry : stream) {
-				if (Files.isRegularFile(entry)) {
+				if (Files.isRegularFile(entry) && !kept.contains(entry.getFileName().toString())) {
 					try {
 						Files.deleteIfExists(entry);
 					} catch (IOException _) {

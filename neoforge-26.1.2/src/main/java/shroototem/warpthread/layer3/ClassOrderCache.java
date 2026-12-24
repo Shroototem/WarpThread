@@ -104,7 +104,8 @@ public final class ClassOrderCache {
 		});
 	}
 
-	public static Optional<List<String>> read(ArenaCacheManager cacheManager, ModpackFingerprint expectedFingerprint) {
+	/** Also reads a list that was made with other mods. Classes that are gone since then just cannot be loaded. */
+	public static Optional<List<String>> read(ArenaCacheManager cacheManager) {
 		if (!Files.isRegularFile(cacheManager.resolve(ArenaCacheManager.CLASS_ORDER_FILE))) {
 			return Optional.empty();
 		}
@@ -115,7 +116,7 @@ public final class ClassOrderCache {
 					header.validate(
 						BinaryHeader.CLASS_ORDER_MAGIC,
 						BinaryHeader.CURRENT_SCHEMA_VERSION,
-						expectedFingerprint,
+						new ModpackFingerprint(header.fingerprintHigh(), header.fingerprintLow()),
 						mapped.byteSize(),
 						segment
 					);
