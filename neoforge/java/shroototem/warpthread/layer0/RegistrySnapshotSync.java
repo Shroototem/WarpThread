@@ -22,7 +22,7 @@ public final class RegistrySnapshotSync {
 			String prev = t.getName();
 			t.setName("WarpThread-VanillaSnapshot");
 			try {
-				return supplier.get();
+				return GameLoader.supply(supplier).get();
 			} finally {
 				t.setName(prev);
 			}
@@ -38,7 +38,7 @@ public final class RegistrySnapshotSync {
 			String prev = t.getName();
 			t.setName("WarpThread-FrozenSnapshot");
 			try {
-				return supplier.get();
+				return GameLoader.supply(supplier).get();
 			} finally {
 				t.setName(prev);
 			}

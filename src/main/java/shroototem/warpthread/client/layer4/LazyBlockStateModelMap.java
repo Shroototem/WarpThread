@@ -56,7 +56,7 @@ public final class LazyBlockStateModelMap extends OnDemandMap<BlockState, BlockS
 					}
 					this.binaryCache.recordReconstructFailure();
 				}
-			} catch (Throwable _) {
+			} catch (Throwable ignored) {
 				// Fall through to standard bake.
 			}
 		}
@@ -68,7 +68,7 @@ public final class LazyBlockStateModelMap extends OnDemandMap<BlockState, BlockS
 				try {
 					ClientModelCacheBridge.tryExtract(stateKey, baked)
 						.ifPresent(this.binaryCache::recordAsync);
-				} catch (Throwable _) {
+				} catch (Throwable ignored) {
 					// Caching failure must never break model lookup.
 				}
 			}

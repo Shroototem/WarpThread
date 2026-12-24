@@ -74,7 +74,7 @@ public final class Layer2Preloader implements AutoCloseable {
 					unihex.add(name);
 				}
 			}
-		} catch (IOException _) {
+		} catch (IOException ignored) {
 			return;
 		}
 
@@ -195,7 +195,7 @@ public final class Layer2Preloader implements AutoCloseable {
 				return Optional.empty();
 			}
 			return opt;
-		} catch (Throwable _) {
+		} catch (Throwable ignored) {
 			return Optional.empty();
 		}
 	}
@@ -217,7 +217,7 @@ public final class Layer2Preloader implements AutoCloseable {
 				return Optional.empty();
 			}
 			return opt;
-		} catch (Throwable _) {
+		} catch (Throwable ignored) {
 			return Optional.empty();
 		}
 	}
@@ -238,7 +238,7 @@ public final class Layer2Preloader implements AutoCloseable {
 				return Optional.empty();
 			}
 			return opt;
-		} catch (Throwable _) {
+		} catch (Throwable ignored) {
 			return Optional.empty();
 		}
 	}
@@ -273,7 +273,7 @@ public final class Layer2Preloader implements AutoCloseable {
 			if (f.isDone() && !f.isCompletedExceptionally() && !f.isCancelled()) {
 				try {
 					f.join().ifPresent(b -> b.sprites().clear());
-				} catch (Throwable _) {
+				} catch (Throwable ignored) {
 					// Ignore.
 				}
 			} else {
@@ -301,7 +301,7 @@ public final class Layer2Preloader implements AutoCloseable {
 				if (!pool.awaitTermination(2L, TimeUnit.SECONDS)) {
 					pool.shutdownNow();
 				}
-			} catch (InterruptedException _) {
+			} catch (InterruptedException ignored) {
 				pool.shutdownNow();
 				Thread.currentThread().interrupt();
 			}

@@ -13,8 +13,11 @@ public final class WarpThreadClientMixinPlugin implements IMixinConfigPlugin {
 
 	@Override
 	public void onLoad(String mixinPackage) {
+		//? if >=1.21.9 {
 		FMLLoader loader = FMLLoader.getCurrentOrNull();
 		this.isClient = loader == null || loader.getDist() == Dist.CLIENT;
+		//?} else
+		//this.isClient = FMLLoader.getDist() == Dist.CLIENT;
 	}
 
 	@Override

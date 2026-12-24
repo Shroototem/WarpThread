@@ -9,17 +9,19 @@ import shroototem.warpthread.WarpThreadRuntime;
 import shroototem.warpthread.layer0.LayerId;
 import shroototem.warpthread.layer2.LazyBlockStateStats;
 
-@Mixin(Blocks.class)
+@Mixin(value = Blocks.class, priority = 500)
 public abstract class BlocksMixin {
 	@Redirect(
 		method = "<clinit>",
 		at = @At(
 			value = "INVOKE",
 			target = "Lnet/minecraft/world/level/block/state/BlockState;initCache()V"
-		)
+		),
+		require = 0
 	)
 	private static void warpthread$deferVanillaBlockInitCache(BlockState state) {
 		if (WarpThreadRuntime.layerState().isEnabled(LayerId.LAYER_0_CORE)) {
+			LazyBlockStateStats.take();
 			LazyBlockStateStats.recordDeferred(0, 1);
 			return;
 		}

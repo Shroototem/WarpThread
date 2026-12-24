@@ -90,7 +90,7 @@ public final class LoaderHooks {
 					}
 				}
 			}
-		} catch (Throwable _) {
+		} catch (Throwable ignored) {
 			// Mixin subsystem may be absent in unit tests or unusual launch environments.
 		}
 		return modIds;

@@ -1,0 +1,21 @@
+// What every Fabric target has in common, no matter which plugin builds it.
+def widener = loom.accessWidenerPath.get().asFile.name
+
+processResources {
+	def values = [
+		version        : version,
+		name           : mod_name,
+		description    : "${mod_description} ${stonecutter.current.version}.",
+		author         : mod_authors,
+		license        : mod_license,
+		loader_version : loader_version,
+		minecraft_range: minecraft_version_range,
+		java_version   : java_version,
+		access_widener : widener
+	]
+	inputs.properties values
+	exclude { it.name.endsWith('.accesswidener') && it.name != widener }
+	filesMatching('fabric.mod.json') {
+		expand values
+	}
+}

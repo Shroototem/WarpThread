@@ -78,11 +78,11 @@ public final class ModpackFingerprinter {
 				try {
 					BasicFileAttributes attrs = Files.readAttributes(file, BasicFileAttributes.class);
 					entries.add(new FileMeta(relPath, attrs.size(), attrs.lastModifiedTime().toMillis()));
-				} catch (IOException _) {
+				} catch (IOException ignored) {
 					// Skip unreadable transient files.
 				}
 			});
-		} catch (IOException _) {
+		} catch (IOException ignored) {
 			// Directory unreadable; treat as empty section.
 		}
 		entries.sort(Comparator.comparing(FileMeta::relativePath));
@@ -131,7 +131,7 @@ public final class ModpackFingerprinter {
 						updateInt(digest, 0);
 						updateLong(digest, attrs.lastModifiedTime().toMillis());
 					}
-				} catch (IOException _) {
+				} catch (IOException ignored) {
 					updateLong(digest, -1L);
 				}
 			}
@@ -158,14 +158,14 @@ public final class ModpackFingerprinter {
 					matched.add(file);
 				}
 			});
-		} catch (IOException _) {
+		} catch (IOException ignored) {
 			// Ignore unreadable config directory.
 		}
 		Path modSubDir = configDir.resolve(modId);
 		if (Files.isDirectory(modSubDir)) {
 			try (Stream<Path> subWalk = Files.walk(modSubDir)) {
 				subWalk.filter(Files::isRegularFile).forEach(matched::add);
-			} catch (IOException _) {
+			} catch (IOException ignored) {
 				// Ignore unreadable mod config subdirectory.
 			}
 		}

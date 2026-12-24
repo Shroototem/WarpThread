@@ -1,0 +1,72 @@
+// The speed-ups that some game versions go without, because the game code that they build on is different there.
+// Each entry names source files (without .java) and the versions that leave them out.
+def minecraft = stonecutter.current.version
+def loader = stonecutter.current.project.substring(stonecutter.current.project.lastIndexOf('-') + 1)
+def left = [] as Set
+def leaveOut = { String versions, List<String> files, String only = null ->
+	if ((only == null || only == loader) && stonecutter.eval(minecraft, versions)) {
+		left.addAll(files)
+	}
+}
+
+// Loading classes ahead. Fabric has its own way, which also keeps the finished classes.
+leaveOut '>=1.0', ['ClassPreloader', 'GameClassWarmup', 'ClassLoadRecorder', 'MixinTargetIndex', 'MixinTargetIndexer', 'MixinClassPrefetch'], 'fabric'
+// What only Forge and NeoForge have: building mods side by side, and a search through all jars for one file.
+leaveOut '>=1.0', ['LongestChainFirst', 'ModBuildOrder', 'FilteredModuleReader', 'JarNameFilter', 'IdMapperAccessor'], 'fabric'
+// The processor's name is no longer kept by the game.
+leaveOut '>=26.3', ['GlxMixin']
+// Reading the game's own files through the index.
+leaveOut '>=26.3', ['VanillaPackResourcesMixin']
+// Mods add their game rules one after the other on Fabric. Since 1.21.11 the rules are in a normal registry.
+leaveOut '>=1.0', ['GameRulesMixin'], 'fabric'
+leaveOut '>=1.21.11', ['GameRulesMixin']
+// Making block models when they are first needed.
+def modelsOnDemand = ['ClientModelCacheBridge', 'LazyBlockStateModelMap', 'ModelManagerMixin', 'ModelBakeryMixin', 'LoadedBlockModelsMixin',
+	'SimpleCachedUnbakedRootAccessor', 'SingleVariantAccessor']
+leaveOut '>=26.3', modelsOnDemand
+leaveOut '<26.1', modelsOnDemand
+// Keeping finished texture sheets. Before 1.21.11 a texture can carry data of other mods that this would lose.
+leaveOut '<1.21.11', ['ClientAtlasCacheBridge', 'ClientSpriteBankBridge', 'AtlasPreCompositeCache', 'WarpThreadSpriteContentsBridge',
+	'SpriteContentsMixin', 'SpriteLoaderMixin', 'TextureAtlasMixin', 'AnimatedTextureAccessor', 'FrameInfoAccessor', 'TextureAtlasSpriteAccessor']
+// Linking the block states with each other, which works differently since 26.1.
+leaveOut '<26.1', ['StateDefinitionMixin', 'StateNeighborsMixin', 'StateHolderInvoker', 'StateNeighbors']
+// Sending finished texture sheets to the graphics card in one piece.
+leaveOut '>=26.4', ['TextureAtlasMixin']
+// NeoForge's own steps that WarpThread spreads over several threads.
+leaveOut '>=26.4', ['BlockCallbacksMixin', 'IdMapperAccessor', 'GameDataMixin', 'RegistryManagerMixin', 'RegistrySnapshotSync',
+	'ClientHooksMixin', 'MenuScreensMixin', 'RegisterMenuScreensEventMixin',
+	'BlockEntityRenderersMixin', 'EntityRenderersMixin'], 'neoforge'
+// Forge builds all mods at once there, without waiting for the ones that a mod needs. Some may count on the usual order.
+leaveOut '<1.21.3', ['ModBuildOrder', 'LongestChainFirst', 'OrderedTransition', 'ParallelTransitionMixin'], 'forge'
+// Forge no longer numbers the block states in this step.
+leaveOut '>=26.4', ['BlockCallbacksMixin', 'IdMapperAccessor'], 'forge'
+// The game builds these block shapes in another way.
+leaveOut '<1.21.5', ['WallBlockMixin', 'CrossCollisionBlockMixin']
+// The game does not clean up its memory at this point.
+leaveOut '<1.21.2', ['MemoryReserveMixin']
+// Only needed where the game keeps this to itself.
+leaveOut '>=1.21.5', ['DirectoryListerAccessor']
+// A resource pack is one file with nothing around it there.
+leaveOut '<1.20.2', ['FilePackResourcesSharedZipAccessAccessor']
+// The font's large table does not exist yet.
+leaveOut '<1.20', ['UnihexProviderDefinitionMixin', 'ClientUnihexCacheBridge']
+// Older NeoForge asks its jars in another way.
+leaveOut '<1.21.9', ['FilteredModuleReader', 'JarNameFilter', 'BlockEntityRenderersMixin'], 'neoforge'
+leaveOut '<1.21.7', ['ClientNetworkRegistryMixin'], 'neoforge'
+// The game no longer prepares its block states where this waits for them.
+leaveOut '>=26.3', ['BlocksMixin'], 'neoforge'
+
+// Newer NeoForge is open enough to do without.
+leaveOut '>=1.21.9', ['LoaderFields'], 'neoforge'
+
+ext.leftOut = left
+
+// Tests that need parts of the loader that are missing there.
+def tests = [] as Set
+if (stonecutter.current.project in ['1.21-forge', '1.21.9-neoforge']) {
+	tests << 'ResourceLookupFilter'
+}
+if (stonecutter.current.project == '1.21-neoforge') {
+	tests << 'MixinClassPrefetch'
+}
+ext.leftOutTests = tests

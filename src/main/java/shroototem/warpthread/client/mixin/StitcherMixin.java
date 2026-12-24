@@ -33,9 +33,14 @@ public abstract class StitcherMixin<T extends Stitcher.Entry> {
 	@Final
 	private int maxHeight;
 
+	//? if >=1.21.11 {
 	@Shadow
 	@Final
 	private int padding;
+	//?} else {
+	/*@Unique
+	private final int padding = 0;
+	*///?}
 
 	@Shadow
 	private int storageX;
@@ -114,7 +119,11 @@ public abstract class StitcherMixin<T extends Stitcher.Entry> {
 		int[] xs = result.x();
 		int[] ys = result.y();
 		for (int i = 0; i < packedItems.size(); i++) {
+			//? if >=1.21.11 {
 			loader.load(packedItems.get(i).entry(), xs[i], ys[i], this.padding);
+			//?} else {
+			/*loader.load(packedItems.get(i).entry(), xs[i], ys[i]);
+			*///?}
 		}
 		ci.cancel();
 	}

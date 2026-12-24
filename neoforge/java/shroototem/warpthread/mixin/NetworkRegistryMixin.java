@@ -21,7 +21,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import shroototem.warpthread.layer0.ParallelModEventDispatcher;
 
-@Mixin(NetworkRegistry.class)
+@Mixin(value = NetworkRegistry.class, priority = 500)
 public abstract class NetworkRegistryMixin {
 	@Unique
 	private static final Object WARPTHREAD$NET_LOCK = new Object();
@@ -31,6 +31,7 @@ public abstract class NetworkRegistryMixin {
 		CustomPacketPayload.Type<T> type,
 		StreamCodec<? super B, T> codec,
 		IPayloadHandler<T> serverHandler,
+		//? if >=1.21.7
 		IPayloadHandler<T> clientHandler,
 		List<ConnectionProtocol> protocols,
 		Optional<PacketFlow> flow,
@@ -39,10 +40,14 @@ public abstract class NetworkRegistryMixin {
 		Operation<Void> original
 	) {
 		synchronized (WARPTHREAD$NET_LOCK) {
+			//? if >=1.21.7 {
 			original.call(type, codec, serverHandler, clientHandler, protocols, flow, version, optional);
+			//?} else
+			//original.call(type, codec, serverHandler, protocols, flow, version, optional);
 		}
 	}
 
+	//? if >=1.21.7 {
 	@WrapMethod(method = "registerHandler")
 	private static <T extends CustomPacketPayload> void warpthread$syncRegisterHandler(
 		Map<ConnectionProtocol, Map<Identifier, IPayloadHandler<?>>> handlers,
@@ -56,13 +61,15 @@ public abstract class NetworkRegistryMixin {
 			original.call(handlers, protocol, flow, type, handler);
 		}
 	}
+	//?}
 
 	@Redirect(
 		method = "setup",
 		at = @At(
 			value = "INVOKE",
 			target = "Lnet/neoforged/fml/ModLoader;postEvent(Lnet/neoforged/bus/api/Event;)V"
-		)
+		),
+		require = 0
 	)
 	private static void warpthread$parallelSetup(Event event) {
 		ParallelModEventDispatcher.postEventParallel(

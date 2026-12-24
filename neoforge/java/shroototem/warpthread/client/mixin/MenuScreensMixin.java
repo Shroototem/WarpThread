@@ -8,14 +8,15 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import net.minecraft.client.gui.screens.MenuScreens;
 import shroototem.warpthread.layer0.ParallelModEventDispatcher;
 
-@Mixin(MenuScreens.class)
+@Mixin(value = MenuScreens.class, priority = 500)
 public abstract class MenuScreensMixin {
 	@Redirect(
 		method = "init",
 		at = @At(
 			value = "INVOKE",
 			target = "Lnet/neoforged/fml/ModLoader;postEvent(Lnet/neoforged/bus/api/Event;)V"
-		)
+		),
+		require = 0
 	)
 	private static void warpthread$parallelInit(Event event) {
 		ParallelModEventDispatcher.postEventParallel(

@@ -14,8 +14,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import shroototem.warpthread.WarpThreadRuntime;
-import shroototem.warpthread.client.layer2.ClientAtlasCacheBridge;
 import shroototem.warpthread.client.layer2.ClientUnihexCacheBridge;
+import shroototem.warpthread.client.layer2.PackListHash;
 import shroototem.warpthread.layer0.LayerId;
 import shroototem.warpthread.layer2.AtlasCacheService;
 import shroototem.warpthread.layer2.UnihexCacheCodec;
@@ -44,7 +44,7 @@ public abstract class UnihexProviderDefinitionMixin {
 			return;
 		}
 		String key = this.hexFile.toString();
-		long packHash = ClientAtlasCacheBridge.computePackListHash(resourceManager);
+		long packHash = PackListHash.compute(resourceManager);
 		long configHash = ClientUnihexCacheBridge.computeConfigHash(this.hexFile, this.sizeOverrides, packHash);
 
 		long t0 = System.nanoTime();

@@ -2,7 +2,6 @@ package shroototem.warpthread.layer3;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.lang.foreign.ValueLayout;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -19,8 +18,6 @@ import shroototem.warpthread.layer0.MappedCacheFile;
 import shroototem.warpthread.layer0.ModpackFingerprint;
 
 public final class ClassOrderCache {
-	private static final ValueLayout.OfByte BYTE_LAYOUT = ValueLayout.JAVA_BYTE;
-	private static final ValueLayout.OfInt INT_LE = ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
 	private static final String[] EXCLUDED_PREFIXES = {
 		"java.",
@@ -110,7 +107,7 @@ public final class ClassOrderCache {
 			return Optional.empty();
 		}
 		try (MappedCacheFile mapped = cacheManager.openMapped(ArenaCacheManager.CLASS_ORDER_FILE)) {
-			List<String> classes = mapped.withSegment(segment -> {
+			List<String> classes = mapped.withBytes(segment -> {
 				try {
 					BinaryHeader header = BinaryHeader.readFrom(segment);
 					header.validate(
@@ -125,7 +122,7 @@ public final class ClassOrderCache {
 					if (end - pos < 4L) {
 						return null;
 					}
-					int count = segment.get(INT_LE, pos);
+					int count = segment.getInt(pos);
 					pos += 4L;
 					if (count < 0 || count > 200_000) {
 						return null;
@@ -135,25 +132,25 @@ public final class ClassOrderCache {
 						if (end - pos < 4L) {
 							return null;
 						}
-						int len = segment.get(INT_LE, pos);
+						int len = segment.getInt(pos);
 						pos += 4L;
 						if (len < 0 || end - pos < len) {
 							return null;
 						}
 						byte[] bytes = new byte[len];
 						if (len > 0) {
-							java.lang.foreign.MemorySegment.copy(segment, BYTE_LAYOUT, pos, bytes, 0, len);
+							segment.copy(pos, bytes, 0, len);
 							pos += len;
 						}
 						result.add(new String(bytes, StandardCharsets.UTF_8));
 					}
 					return pos == end ? result : null;
-				} catch (IOException _) {
+				} catch (IOException ignored) {
 					return null;
 				}
 			});
 			return Optional.ofNullable(classes);
-		} catch (IOException _) {
+		} catch (IOException ignored) {
 			return Optional.empty();
 		} finally {
 			cacheManager.closeMapping(ArenaCacheManager.CLASS_ORDER_FILE);

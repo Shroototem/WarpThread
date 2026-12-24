@@ -46,7 +46,7 @@ public final class ArchiveChannelPool implements AutoCloseable {
 			if (this.closed) {
 				try {
 					opened.close();
-				} catch (IOException _) {
+				} catch (IOException ignored) {
 					// Ignore close error on shutdown.
 				}
 				throw new IOException("ArchiveChannelPool is closed");
@@ -65,7 +65,7 @@ public final class ArchiveChannelPool implements AutoCloseable {
 		if (returnExisting) {
 			try {
 				opened.close();
-			} catch (IOException _) {
+			} catch (IOException ignored) {
 				// Ignore close error for unused duplicate open.
 			}
 			return new Lease(this, existing);
@@ -150,7 +150,7 @@ public final class ArchiveChannelPool implements AutoCloseable {
 	private static void closeQuietly(FileChannel channel) {
 		try {
 			channel.close();
-		} catch (IOException _) {
+		} catch (IOException ignored) {
 			// Best-effort close.
 		}
 	}

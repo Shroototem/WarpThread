@@ -6,7 +6,8 @@ import net.minecraft.world.phys.shapes.IndexMerger;
 
 /**
  * Merges two block shapes cell by cell, with the same result as the game's own code. The game runs three
- * nested callbacks for each cell, and mods merge thousands of shapes while their blocks are created.
+ * nested callbacks for each cell, and mods merge thousands of shapes while their blocks are created. This takes up to
+ * 64 cells at a time.
  */
 public final class VoxelJoin {
 	/** One of the two shapes: which cells are full, in x, y, z order. */
@@ -30,29 +31,44 @@ public final class VoxelJoin {
 		int[] x = indexes(xs);
 		int[] y = indexes(ys);
 		int[] z = indexes(zs);
-		boolean neither = op.apply(false, false);
-		boolean onlyFirst = op.apply(true, false);
-		boolean onlySecond = op.apply(false, true);
-		boolean both = op.apply(true, true);
+		long neither = op.apply(false, false) ? -1L : 0L;
+		long onlyFirst = op.apply(true, false) ? -1L : 0L;
+		long onlySecond = op.apply(false, true) ? -1L : 0L;
+		long both = op.apply(true, true) ? -1L : 0L;
+		int height = z.length / 2;
+		int words = (height + 63) >>> 6;
+		long lastWord = (height & 63) == 0 ? -1L : (1L << height) - 1L;
+		Columns firstColumns = new Columns(first, z, 0, words);
+		Columns secondColumns = new Columns(second, z, 1, words);
+		long[] cells = new long[(int) (((long) (x.length / 2) * (y.length / 2) * height + 63) >>> 6)];
+		long[] used = new long[words];
 		Bounds bounds = new Bounds();
-		int cell = 0;
+		int start = 0;
 		for (int xr = 0; xr < x.length; xr += 2) {
 			boolean sliceUsed = false;
-			for (int yr = 0; yr < y.length; yr += 2) {
-				int firstColumn = column(first, x[xr], y[yr]);
-				int secondColumn = column(second, x[xr + 1], y[yr + 1]);
-				boolean columnUsed = false;
-				for (int zr = 0; zr < z.length; zr += 2, cell++) {
-					boolean inFirst = isFull(first, firstColumn, z[zr]);
-					boolean inSecond = isFull(second, secondColumn, z[zr + 1]);
-					if (inFirst ? inSecond ? both : onlyFirst : inSecond ? onlySecond : neither) {
-						result.set(cell);
-						bounds.zMin = Math.min(bounds.zMin, zr >> 1);
-						bounds.zMax = Math.max(bounds.zMax, zr >> 1);
-						columnUsed = true;
+			for (int yr = 0; yr < y.length; yr += 2, start += height) {
+				int a = firstColumns.find(x[xr], y[yr]);
+				int b = secondColumns.find(x[xr + 1], y[yr + 1]);
+				long any = 0L;
+				for (int word = 0; word < words; word++) {
+					long inFirst = firstColumns.bits[a + word];
+					long inSecond = secondColumns.bits[b + word];
+					long full = inFirst & inSecond & both | inFirst & ~inSecond & onlyFirst
+						| ~inFirst & inSecond & onlySecond | ~inFirst & ~inSecond & neither;
+					if (word == words - 1) {
+						full &= lastWord;
+					}
+					if (full != 0L) {
+						any |= full;
+						used[word] |= full;
+						int at = start + word * 64;
+						cells[at >>> 6] |= full << at;
+						if ((at & 63) != 0 && full >>> 64 - (at & 63) != 0L) {
+							cells[(at >>> 6) + 1] |= full >>> 64 - (at & 63);
+						}
 					}
 				}
-				if (columnUsed) {
+				if (any != 0L) {
 					bounds.yMin = Math.min(bounds.yMin, yr >> 1);
 					bounds.yMax = Math.max(bounds.yMax, yr >> 1);
 					sliceUsed = true;
@@ -63,7 +79,56 @@ public final class VoxelJoin {
 				bounds.xMax = Math.max(bounds.xMax, xr >> 1);
 			}
 		}
+		for (int word = 0; word < words; word++) {
+			if (used[word] != 0L) {
+				bounds.zMin = Math.min(bounds.zMin, word * 64 + Long.numberOfTrailingZeros(used[word]));
+				bounds.zMax = word * 64 + 63 - Long.numberOfLeadingZeros(used[word]);
+			}
+		}
+		result.or(BitSet.valueOf(cells));
 		return bounds;
+	}
+
+	/** The columns of one shape, stretched to the height of the result. Most of them are needed many times. */
+	private static final class Columns {
+		private final Cells cells;
+		private final int[] z;
+		private final int side;
+		private final int words;
+		/** The first column is empty and stands for everything outside of the shape. */
+		private final long[] bits;
+		private final boolean[] ready;
+
+		private Columns(Cells cells, int[] z, int side, int words) {
+			this.cells = cells;
+			this.z = z;
+			this.side = side;
+			this.words = words;
+			this.bits = new long[(cells.xSize * cells.ySize + 1) * words];
+			this.ready = new boolean[cells.xSize * cells.ySize];
+		}
+
+		private int find(int x, int y) {
+			if (x < 0 || y < 0 || x >= this.cells.xSize || y >= this.cells.ySize) {
+				return 0;
+			}
+			int column = x * this.cells.ySize + y;
+			int at = (column + 1) * this.words;
+			if (!this.ready[column]) {
+				this.ready[column] = true;
+				int start = column * this.cells.zSize;
+				int next = this.cells.full.nextSetBit(start);
+				if (next >= 0 && next < start + this.cells.zSize) {
+					for (int zr = this.side; zr < this.z.length; zr += 2) {
+						int cell = this.z[zr];
+						if (cell >= 0 && cell < this.cells.zSize && this.cells.full.get(start + cell)) {
+							this.bits[at + (zr >> 7)] |= 1L << (zr >> 1);
+						}
+					}
+				}
+			}
+			return at;
+		}
 	}
 
 	/** Pairs of indexes into the first and the second shape, one pair per result index. */
@@ -75,13 +140,5 @@ public final class VoxelJoin {
 			return true;
 		});
 		return pairs;
-	}
-
-	private static int column(Cells cells, int x, int y) {
-		return x < 0 || y < 0 || x >= cells.xSize || y >= cells.ySize ? -1 : (x * cells.ySize + y) * cells.zSize;
-	}
-
-	private static boolean isFull(Cells cells, int column, int z) {
-		return column >= 0 && z >= 0 && z < cells.zSize && cells.full.get(column + z);
 	}
 }

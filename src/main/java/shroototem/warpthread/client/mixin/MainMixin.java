@@ -16,7 +16,7 @@ import shroototem.warpthread.WarpThreadRuntime;
 //? if fabric
 import shroototem.warpthread.client.layer1.ClientWarmup;
 
-@Mixin(Main.class)
+@Mixin(value = Main.class, priority = 500)
 public abstract class MainMixin {
 	//? if fabric {
 	@Inject(
@@ -36,14 +36,14 @@ public abstract class MainMixin {
 	}
 	*///?}
 
+	//? if >=1.21 {
 	@Redirect(
 		method = "main",
 		at = @At(
 			value = "INVOKE",
 			target = "Lnet/minecraft/util/datafix/DataFixers;optimize(Ljava/util/Set;)Ljava/util/concurrent/CompletableFuture;"
-		)
-		//? if neoforge
-		//, require = 0
+		),
+		require = 0
 	)
 	private static CompletableFuture<?> warpthread$deferDfuAtMainCallSite(Set<DSL.TypeReference> types) {
 		if (WarpThreadRuntime.deferredDfu().shouldDefer(WarpThreadRuntime.layerState())) {
@@ -51,4 +51,5 @@ public abstract class MainMixin {
 		}
 		return DataFixers.optimize(types);
 	}
+	//?}
 }

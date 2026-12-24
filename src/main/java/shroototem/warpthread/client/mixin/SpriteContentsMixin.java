@@ -1,6 +1,7 @@
 package shroototem.warpthread.client.mixin;
 
 import com.mojang.blaze3d.platform.NativeImage;
+//? if >=26.1
 import com.mojang.blaze3d.platform.Transparency;
 import java.util.List;
 import net.minecraft.client.renderer.texture.MipmapStrategy;
@@ -17,7 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import shroototem.warpthread.client.layer2.ClientAtlasCacheBridge;
 import shroototem.warpthread.client.layer2.WarpThreadSpriteContentsBridge;
 
-@Mixin(SpriteContents.class)
+@Mixin(value = SpriteContents.class, priority = 500)
 public abstract class SpriteContentsMixin implements WarpThreadSpriteContentsBridge {
 	@Shadow
 	private NativeImage[] byMipLevel;
@@ -44,17 +45,20 @@ public abstract class SpriteContentsMixin implements WarpThreadSpriteContentsBri
 		}
 	}
 
+	//? if >=26.1 {
 	@Redirect(
 		method = "<init>(Lnet/minecraft/resources/Identifier;Lnet/minecraft/client/resources/metadata/animation/FrameSize;Lcom/mojang/blaze3d/platform/NativeImage;Ljava/util/Optional;Ljava/util/List;Ljava/util/Optional;)V",
 		at = @At(
 			value = "INVOKE",
 			target = "Lcom/mojang/blaze3d/platform/NativeImage;computeTransparency()Lcom/mojang/blaze3d/platform/Transparency;"
-		)
+		),
+		require = 0
 	)
 	private Transparency warpthread$reuseCachedTransparency(NativeImage image) {
 		Transparency cached = ClientAtlasCacheBridge.getCachedTransparencyOverride();
 		return cached != null ? cached : image.computeTransparency();
 	}
+	//?}
 
 	@Override
 	public NativeImage[] warpthread$getByMipLevel() {

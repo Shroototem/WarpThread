@@ -7,7 +7,23 @@ public final class LazyBlockStateStats {
 	private static final LongAdder DEFERRED_STATES = new LongAdder();
 	private static final LongAdder INITIALIZED_STATES = new LongAdder();
 
+	// Since 26.3 the game itself leaves the states alone until the registries are complete.
+	//? if >=26.3 {
+	private static volatile boolean ours = true;
+	//?} else
+	//private static volatile boolean ours;
+
 	private LazyBlockStateStats() {
+	}
+
+	/** Called once the game leaves the first preparation of its block states to WarpThread. */
+	public static void take() {
+		ours = true;
+	}
+
+	/** False if another mod takes care of this in its own way. Then WarpThread keeps out of it completely. */
+	public static boolean isOurs() {
+		return ours;
 	}
 
 	public static void recordDeferred(int blocks, int states) {

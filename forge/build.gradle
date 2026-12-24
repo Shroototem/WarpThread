@@ -1,0 +1,33 @@
+plugins {
+	id 'java-library'
+	id 'net.minecraftforge.gradle'
+}
+
+apply from: rootProject.file('gradle/shared.gradle')
+
+repositories {
+	minecraft.mavenizer(it)
+	maven fg.forgeMaven
+	maven fg.minecraftLibsMaven
+}
+
+minecraft {
+	accessTransformers = rootProject.files('forge/resources/META-INF/accesstransformer.cfg')
+}
+
+// Older Forge does not come with MixinExtras, so the mod brings it along there.
+configurations {
+	bundled {
+		transitive = false
+	}
+}
+
+dependencies {
+	implementation minecraft.dependency("net.minecraftforge:forge:${stonecutter.current.version}-${forge_version}")
+	implementation "io.github.llamalad7:mixinextras-common:${mixinextras_version}"
+	if (findProperty('bundle_mixinextras') == 'true') {
+		bundled "io.github.llamalad7:mixinextras-forge:${mixinextras_version}"
+	}
+}
+
+apply from: rootProject.file('gradle/forge.gradle')

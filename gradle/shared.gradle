@@ -5,15 +5,76 @@ def javaVersion = Integer.parseInt(java_version)
 
 base.archivesName = "${mod_id}-${loader}-${minecraft}"
 
+// Besides its own folder, a loader uses the one for the way it changes classes.
+def processors = loader == 'neoforge' && stonecutter.eval(minecraft, '>=1.21.9')
+def folders = ["${loader}/java".toString()]
+if (processors) {
+	folders << 'neoforge/processors/java'
+} else if (loader != 'fabric') {
+	folders << 'modlauncher/java'
+}
+
 sourceSets {
 	main {
-		java.srcDir "${loader}/java"
+		folders.each { java.srcDir it }
 		resources.srcDir "${loader}/resources"
 	}
 	test {
 		java.srcDir "${loader}/test"
+		if (processors) {
+			java.srcDir 'neoforge/processors-test'
+		}
 	}
 }
+
+// Leaves out what this game version cannot use, and lists the remaining mixins for the mod loader.
+apply from: rootProject.file('gradle/left-out.gradle')
+def skipped = leftOut.collect { "**/${it}.java".toString() }
+sourceSets.main.java.exclude skipped
+sourceSets.test.java.exclude((leftOut + leftOutTests).collect { "**/${it}Test.java".toString() })
+
+def mixinFolders = (['src/main/java'] + folders).collect { rootProject.file(it) }
+def mixinsIn = { String folder ->
+	def names = []
+	mixinFolders.each { root ->
+		new File(root, "shroototem/warpthread/${folder}").listFiles()?.each { file ->
+			def name = file.name.replace('.java', '')
+			if (!leftOut.contains(name) && file.text.contains('@Mixin(')) {
+				names << name
+			}
+		}
+	}
+	names.sort()
+}
+// The Mixin that comes with Forge does not know newer levels, and does not need them.
+def mixinJava = loader == 'forge' ? Math.min(javaVersion, 21) : javaVersion
+def mixinConfig = { String folder, String key, String plugin ->
+	groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson([
+		required          : true,
+		minVersion        : '0.8.5',
+		package           : "shroototem.warpthread.${folder.replace('/', '.')}".toString(),
+		compatibilityLevel: "JAVA_${mixinJava}".toString(),
+		plugin            : plugin,
+		(key)             : mixinsIn(folder),
+		injectors         : [defaultRequire: 1],
+		overwrites        : [requireAnnotations: true]
+	].findAll { it.value != null }))
+}
+def mixinConfigs = [
+	'warpthread.mixins.json'       : mixinConfig('mixin', 'mixins', 'shroototem.warpthread.mixin.WarpThreadMixinPlugin'),
+	'warpthread.client.mixins.json': mixinConfig('client/mixin', 'client',
+		new File(rootProject.file("${loader}/java"), 'shroototem/warpthread/client/mixin/WarpThreadClientMixinPlugin.java').exists()
+			? 'shroototem.warpthread.client.mixin.WarpThreadClientMixinPlugin' : null)
+]
+def mixinOutput = layout.buildDirectory.dir('generated/mixins')
+def writeMixinConfigs = tasks.register('writeMixinConfigs') {
+	inputs.property 'configs', mixinConfigs
+	outputs.dir mixinOutput
+	doLast {
+		mixinConfigs.each { name, text -> new File(mixinOutput.get().asFile, name).text = text }
+	}
+}
+sourceSets.main.resources.srcDir writeMixinConfigs
 
 repositories {
 	mavenCentral()
@@ -51,9 +112,36 @@ jar {
 	}
 }
 
+// A small file inside of the mod that the loader already uses before it puts the mods together. Newer Java has no need
+// for it, and Fabric does not sort mods this way. NeoForge since 1.21.9 and Forge since 1.21.1 do not let a mod in there.
+ext.early = null
+if (loader == 'neoforge' && !processors || loader == 'forge' && stonecutter.eval(minecraft, '<1.21.1')) {
+	sourceSets {
+		early {
+			java.srcDirs = [rootProject.file('early/java'), rootProject.file("early/${loader}/java")]
+			resources.srcDirs = [rootProject.file("early/${loader}/resources")]
+		}
+		early.compileClasspath += main.compileClasspath
+		test {
+			java.srcDir 'early/test/java'
+			compileClasspath += early.output
+			runtimeClasspath += early.output
+		}
+	}
+	early = tasks.register('earlyJar', Jar) {
+		from sourceSets.early.output
+		archiveBaseName = "${mod_id}-early"
+		destinationDirectory = layout.buildDirectory.dir('early')
+		manifest {
+			attributes 'FMLModType': 'LIBRARY', 'Automatic-Module-Name': 'shroototem.warpthread.early', 'Implementation-Version': version
+		}
+	}
+}
+
 // Puts the finished mod files of all targets together in build/libs.
 def collect = tasks.register('collectJar', Copy) {
-	from tasks.named('jar')
+	// Fabric's older versions get their finished file from a step after this one.
+	from tasks.names.contains('remapJar') ? tasks.named('remapJar') : tasks.named('jar')
 	into rootProject.layout.buildDirectory.dir('libs')
 }
 tasks.named('build') {

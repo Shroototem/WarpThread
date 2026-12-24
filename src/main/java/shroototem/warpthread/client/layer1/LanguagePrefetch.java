@@ -11,9 +11,9 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
+import shroototem.warpthread.layer1.Ids;
 
 /**
  * Parses the language files in the background while the textures load. The game still opens every file when
@@ -66,10 +66,10 @@ public final class LanguagePrefetch {
 						return;
 					}
 					try {
-						for (Resource resource : resources.getResourceStack(Identifier.fromNamespaceAndPath(namespace, "lang/" + language + ".json"))) {
+						for (Resource resource : resources.getResourceStack(Ids.of(namespace, "lang/" + language + ".json"))) {
 							parse(resource, gson);
 						}
-					} catch (IOException | RuntimeException | LinkageError _) {
+					} catch (IOException | RuntimeException | LinkageError ignored) {
 						// The game reads this one itself and reports what is wrong.
 					}
 				}

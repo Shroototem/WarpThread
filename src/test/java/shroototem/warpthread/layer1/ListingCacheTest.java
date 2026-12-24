@@ -8,14 +8,13 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
-import net.minecraft.resources.Identifier;
 import org.junit.jupiter.api.Test;
 
 class ListingCacheTest {
 	private static ListingCache.Listing listing(int size) {
 		return new ListingCache.Listing(
 			true,
-			IntStream.range(0, size).mapToObj(i -> Identifier.fromNamespaceAndPath("test", "file_" + i)).toList(),
+			IntStream.range(0, size).mapToObj(i -> Ids.of("test", "file_" + i)).toList(),
 			List.of()
 		);
 	}

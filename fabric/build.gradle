@@ -4,24 +4,13 @@ plugins {
 
 apply from: rootProject.file('gradle/shared.gradle')
 
+loom {
+	accessWidenerPath = rootProject.file('fabric/resources/warpthread.accesswidener')
+}
+
 dependencies {
 	minecraft "com.mojang:minecraft:${stonecutter.current.version}"
 	implementation "net.fabricmc:fabric-loader:${loader_version}"
 }
 
-processResources {
-	def values = [
-		version        : version,
-		name           : mod_name,
-		description    : "${mod_description} ${stonecutter.current.version}.",
-		author         : mod_authors,
-		license        : mod_license,
-		loader_version : loader_version,
-		minecraft_range: minecraft_version_range,
-		java_version   : java_version
-	]
-	inputs.properties values
-	filesMatching('fabric.mod.json') {
-		expand values
-	}
-}
+apply from: rootProject.file('gradle/fabric.gradle')

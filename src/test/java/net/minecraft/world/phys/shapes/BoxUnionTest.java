@@ -25,6 +25,11 @@ class BoxUnionTest {
 		}
 
 		@Override
+		public DoubleList coords(VoxelShape shape, Direction.Axis axis) {
+			return shape.getCoords(axis);
+		}
+
+		@Override
 		public VoxelShape cube(DiscreteVoxelShape cells) {
 			return new CubeVoxelShape(cells);
 		}

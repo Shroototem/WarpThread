@@ -220,7 +220,7 @@ public final class ClientModelCacheBridge {
 		if (fallbackSprites != null) {
 			try {
 				return fallbackSprites.get(new SpriteId(atlasId, texId));
-			} catch (Throwable _) {
+			} catch (Throwable ignored) {
 				return null;
 			}
 		}

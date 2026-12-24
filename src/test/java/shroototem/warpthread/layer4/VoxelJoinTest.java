@@ -58,11 +58,12 @@ class VoxelJoinTest {
 
 	private static DoubleList coords(Random random) {
 		if (random.nextBoolean()) {
-			return new CubePointRange(1 << random.nextInt(4));
+			return cubePoints(1 << random.nextInt(4));
 		}
 		DoubleArrayList list = new DoubleArrayList();
 		double at = random.nextInt(5) - 2;
-		for (int i = 0, n = 2 + random.nextInt(6); i < n; i++) {
+		// A few are higher than the 64 cells that fit into one number.
+		for (int i = 0, n = 2 + random.nextInt(random.nextInt(30) == 0 ? 90 : 6); i < n; i++) {
 			list.add(at);
 			at += random.nextInt(5) == 0 ? 0.5E-7 : (1 + random.nextInt(8)) / 16.0;
 		}
@@ -92,5 +93,16 @@ class VoxelJoinTest {
 		Field field = BitSetDiscreteVoxelShape.class.getDeclaredField(name);
 		field.setAccessible(true);
 		return field.get(owner);
+	}
+
+	/** Not public in every version. */
+	private static DoubleList cubePoints(int parts) {
+		try {
+			var constructor = CubePointRange.class.getDeclaredConstructor(int.class);
+			constructor.setAccessible(true);
+			return constructor.newInstance(parts);
+		} catch (ReflectiveOperationException e) {
+			throw new AssertionError(e);
+		}
 	}
 }

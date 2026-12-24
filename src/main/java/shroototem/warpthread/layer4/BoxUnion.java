@@ -24,6 +24,8 @@ public final class BoxUnion {
 
 		DiscreteVoxelShape cells(VoxelShape shape);
 
+		DoubleList coords(VoxelShape shape, Direction.Axis axis);
+
 		VoxelShape cube(DiscreteVoxelShape cells);
 
 		VoxelShape array(DiscreteVoxelShape cells, DoubleList xs, DoubleList ys, DoubleList zs);
@@ -44,8 +46,8 @@ public final class BoxUnion {
 			this.to = new int[boxes];
 		}
 
-		private void start(VoxelShape box, DiscreteVoxelShape boxCells) {
-			this.coords = box.getCoords(this.axis);
+		private void start(VoxelShape box, DiscreteVoxelShape boxCells, Access access) {
+			this.coords = access.coords(box, this.axis);
 			this.cells = this.coords.size() - 1;
 			this.from[0] = boxCells.firstFull(this.axis);
 			this.to[0] = boxCells.lastFull(this.axis);
@@ -53,7 +55,7 @@ public final class BoxUnion {
 
 		/** Returns false if a box would vanish, which the game's code has to sort out. */
 		private boolean add(int index, VoxelShape box, DiscreteVoxelShape boxCells, int cost, Access access) {
-			DoubleList added = box.getCoords(this.axis);
+			DoubleList added = access.coords(box, this.axis);
 			this.merger = access.merger(cost, this.coords, added);
 			int size = this.merger.size() - 1;
 			Starts old = new Starts(this.cells);
@@ -128,9 +130,9 @@ public final class BoxUnion {
 				return null;
 			}
 			if (i == 0) {
-				x.start(boxes[0], cells);
-				y.start(boxes[0], cells);
-				z.start(boxes[0], cells);
+				x.start(boxes[0], cells, access);
+				y.start(boxes[0], cells, access);
+				z.start(boxes[0], cells, access);
 			} else if (boxes[i] == boxes[i - 1]
 				|| !x.add(i, boxes[i], cells, 1, access)
 				|| !y.add(i, boxes[i], cells, x.cells, access)

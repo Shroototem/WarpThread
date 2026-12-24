@@ -17,6 +17,7 @@ import shroototem.warpthread.WarpThread;
 import shroototem.warpthread.client.mixin.AnimatedTextureAccessor;
 import shroototem.warpthread.client.mixin.FrameInfoAccessor;
 import shroototem.warpthread.client.mixin.TextureAtlasSpriteAccessor;
+import shroototem.warpthread.layer0.GameLoader;
 import shroototem.warpthread.layer2.AtlasPixelCompositor;
 
 public final class AtlasPreCompositeCache {
@@ -97,7 +98,7 @@ public final class AtlasPreCompositeCache {
 					MemoryUtil.memSet(basePtr, 0, rowBytes * mipH);
 				}
 				ByteBuffer dstBuf = MemoryUtil.memByteBuffer(basePtr, mipW * mipH * 4);
-				IntStream.range(0, allSpecs.size()).parallel().forEach(i -> {
+				IntStream.range(0, allSpecs.size()).parallel().forEach(GameLoader.eachIndex(i -> {
 					SpriteBlitSpec spec = allSpecs.get(i);
 					TextureAtlasSprite sprite = spec.sprite();
 					SpriteContents contents = sprite.contents();
@@ -114,7 +115,7 @@ public final class AtlasPreCompositeCache {
 						srcBuf, src.getWidth(), sx, sy, sw, sh,
 						dstBuf, mipW, dx, dy, pad
 					);
-				});
+				}));
 			}
 			PreCompositedAtlas entry = new PreCompositedAtlas(levels);
 			PreCompositedAtlas previous;
@@ -165,7 +166,7 @@ public final class AtlasPreCompositeCache {
 		}
 		for (int level = 0; level <= maxMip; level++) {
 			NativeImage src = mips[level];
-			if (src == null || src.isClosed() || src.format() != NativeImage.Format.RGBA) {
+			if (src == null || src.getPointer() == 0L || src.format() != NativeImage.Format.RGBA) {
 				return null;
 			}
 			int sw = contents.width() >> level;
@@ -200,7 +201,7 @@ public final class AtlasPreCompositeCache {
 			int pad = ((TextureAtlasSpriteAccessor) sprite).warpthread$getPadding();
 			for (int level = 0; level <= maxMip; level++) {
 				NativeImage src = mips[level];
-				if (src == null || src.isClosed() || src.format() != NativeImage.Format.RGBA) {
+				if (src == null || src.getPointer() == 0L || src.format() != NativeImage.Format.RGBA) {
 					return false;
 				}
 				int mipW = width >> level;
@@ -238,10 +239,10 @@ public final class AtlasPreCompositeCache {
 			return;
 		}
 		for (NativeImage img : images) {
-			if (img != null && !img.isClosed()) {
+			if (img != null && img.getPointer() != 0L) {
 				try {
 					img.close();
-				} catch (Throwable _) {
+				} catch (Throwable ignored) {
 					// Best-effort native buffer cleanup.
 				}
 			}

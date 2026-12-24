@@ -15,7 +15,8 @@ public abstract class MinecraftServerMixin {
 		at = @At(
 			value = "INVOKE",
 			target = "Lnet/minecraft/server/MinecraftServer;buildServerStatus()Lnet/minecraft/network/protocol/status/ServerStatus;"
-		)
+		),
+		require = 0
 	)
 	private void warpthread$onDedicatedServerReady(CallbackInfo ci) {
 		if (LoaderHooks.isDedicatedServer()) {

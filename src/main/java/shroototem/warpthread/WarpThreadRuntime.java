@@ -19,7 +19,6 @@ import shroototem.warpthread.layer0.ArenaCacheManager;
 import shroototem.warpthread.layer0.BackgroundResource;
 import shroototem.warpthread.layer0.BootHistory;
 import shroototem.warpthread.layer0.ClassMemoryHeadroom;
-import shroototem.warpthread.layer0.HardwareReportDelay;
 import shroototem.warpthread.layer0.LayerId;
 import shroototem.warpthread.layer0.LayerState;
 import shroototem.warpthread.layer0.ModpackFingerprint;
@@ -31,6 +30,7 @@ import shroototem.warpthread.layer1.VfsService;
 import shroototem.warpthread.layer2.AtlasCacheService;
 import shroototem.warpthread.layer2.DeferredDfuController;
 import shroototem.warpthread.layer4.MixinNeighbours;
+import shroototem.warpthread.layer4.ShapeAnswers;
 import shroototem.warpthread.layer4.ModelBinaryCache;
 
 public final class WarpThreadRuntime {
@@ -137,6 +137,7 @@ public final class WarpThreadRuntime {
 			long t0 = System.nanoTime();
 			try {
 				DataFixers.getDataFixer();
+				//? if >=26.1
 				DataFixers.getFileFixer();
 				double ms = (System.nanoTime() - t0) / 1_000_000.0;
 				DEFERRED_DFU.recordWarmupMillis(ms);
@@ -212,7 +213,6 @@ public final class WarpThreadRuntime {
 			closeResourcesQuietly();
 		} finally {
 			PROFILER.endPhaseOnce(StartupPhase.PRE_LAUNCH);
-			PROFILER.beginPhaseOnce(StartupPhase.MAIN_PRE_BOOTSTRAP);
 		}
 	}
 
@@ -301,18 +301,15 @@ public final class WarpThreadRuntime {
 					typed.add(ref);
 				}
 			}
+			//? if >=1.21 {
 			if (!typed.isEmpty()) {
 				DataFixers.optimize(typed);
 			}
+			//?}
 		}, LOGGER);
 	}
 
 	public static void onResourceReloadStarting() {
-		PROFILER.endPhaseOnce(StartupPhase.MAIN_PRE_BOOTSTRAP);
-		PROFILER.endPhaseOnce(StartupPhase.POST_BOOTSTRAP_MAIN);
-		PROFILER.endPhaseOnce(StartupPhase.MOD_INIT);
-		PROFILER.endPhaseOnce(StartupPhase.WINDOW_GPU_INIT);
-		PROFILER.endPhaseOnce(StartupPhase.CLIENT_SETUP);
 		boolean subsequentReload = !RELOAD_SEEN.compareAndSet(false, true);
 		if (subsequentReload) {
 			VfsService service = vfsService();
@@ -321,17 +318,7 @@ public final class WarpThreadRuntime {
 			}
 		} else {
 			awaitVfsService();
-			PROFILER.beginPhaseOnce(StartupPhase.RESOURCE_DISCOVERY);
-			PROFILER.beginPhaseOnce(StartupPhase.RESOURCE_RELOAD);
 		}
-	}
-
-	public static void onResourceDiscoveryFinished() {
-		PROFILER.endPhaseOnce(StartupPhase.RESOURCE_DISCOVERY);
-	}
-
-	public static void onResourceReloadFinished() {
-		PROFILER.endPhaseOnce(StartupPhase.RESOURCE_RELOAD);
 	}
 
 	/**
@@ -348,16 +335,12 @@ public final class WarpThreadRuntime {
 		if (!BOOT_COMPLETED.compareAndSet(false, true)) {
 			return;
 		}
-		PROFILER.endPhaseOnce(StartupPhase.MAIN_PRE_BOOTSTRAP);
-		PROFILER.endPhaseOnce(StartupPhase.POST_BOOTSTRAP_MAIN);
-		PROFILER.endPhaseOnce(StartupPhase.MOD_INIT);
-		PROFILER.endPhaseOnce(StartupPhase.WINDOW_GPU_INIT);
-		PROFILER.endPhaseOnce(StartupPhase.CLIENT_SETUP);
 		PROFILER.endPhaseOnce(StartupPhase.TOTAL_BOOT);
 		double jvmWallMs = ManagementFactory.getRuntimeMXBean().getUptime();
 		PROFILER.recordDurationMillis(StartupPhase.TOTAL_JVM_WALL, jvmWallMs);
 
 		ClassMemoryHeadroom.stop();
+		ShapeAnswers.close();
 
 		LoaderHooks.onBootReady();
 		triggerDeferredDfuIfNeeded();
@@ -394,7 +377,6 @@ public final class WarpThreadRuntime {
 
 		LOGGER.info("[WarpThread] Ready at {}.", readyPoint);
 		PROFILER.logSummary(LOGGER, banner, extra.toString());
-		HardwareReportDelay.runPostponed();
 	}
 
 	private static void finishListings() {

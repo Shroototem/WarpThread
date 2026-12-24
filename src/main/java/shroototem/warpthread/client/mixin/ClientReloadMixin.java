@@ -44,12 +44,15 @@ public abstract class ClientReloadMixin {
 		languages.add("en_us");
 		LanguageManager manager = minecraft.getLanguageManager();
 		if (manager != null) {
+			//? if >=1.19.4 {
 			languages.add(manager.getSelected());
+			//?} else
+			//languages.add(manager.getSelected().getCode());
 		}
 		LanguagePrefetch.start((ResourceManager) (Object) this, languages);
 		ReloadInstance reload = cir.getReturnValue();
 		if (reload != null) {
-			reload.done().whenComplete((_, _) -> LanguagePrefetch.stop());
+			reload.done().whenComplete((result, error) -> LanguagePrefetch.stop());
 		}
 	}
 }

@@ -217,10 +217,10 @@ public final class ClassPrefetchService implements AutoCloseable {
 							// initialize=false strictly avoids executing <clinit> on background threads.
 							Class.forName(name, false, targetClassLoader);
 							this.prefetchedCount.increment();
-						} catch (ClassNotFoundException _) {
+						} catch (ClassNotFoundException ignored) {
 							this.gone.add(name);
 							this.failedCount.increment();
-						} catch (Throwable _) {
+						} catch (Throwable ignored) {
 							// Whoever really needs the class gets the same error again.
 							this.failedCount.increment();
 						}
@@ -261,7 +261,7 @@ public final class ClassPrefetchService implements AutoCloseable {
 			try {
 				// Asking for the constructors links the class but does not initialize it.
 				Class.forName(name, false, targetClassLoader).getConstructors();
-			} catch (Throwable _) {
+			} catch (Throwable ignored) {
 				// Whoever really needs the class gets the same error again.
 			}
 		}
@@ -302,7 +302,7 @@ public final class ClassPrefetchService implements AutoCloseable {
 					try {
 						Class.forName(classes.get(idx), false, targetClassLoader);
 						loaded.increment();
-					} catch (Throwable _) {
+					} catch (Throwable ignored) {
 						failed.increment();
 					}
 				}
@@ -314,7 +314,7 @@ public final class ClassPrefetchService implements AutoCloseable {
 		for (Thread t : threads) {
 			try {
 				t.join(5_000L);
-			} catch (InterruptedException _) {
+			} catch (InterruptedException ignored) {
 				Thread.currentThread().interrupt();
 				break;
 			}

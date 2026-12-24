@@ -2,8 +2,6 @@ package shroototem.warpthread.layer2;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.lang.foreign.MemorySegment;
-import java.lang.foreign.ValueLayout;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -15,16 +13,13 @@ import java.util.Optional;
 import shroototem.warpthread.layer0.ArenaCacheManager;
 import shroototem.warpthread.layer0.AtomicFileIO;
 import shroototem.warpthread.layer0.BinaryHeader;
+import shroototem.warpthread.layer0.CacheBytes;
 import shroototem.warpthread.layer0.Lz4BlockCodec;
 import shroototem.warpthread.layer0.MappedCacheFile;
 import shroototem.warpthread.layer0.ModpackFingerprint;
 
 public final class AtlasCacheCodec {
 	private static final int MAX_ATLAS_CACHE_BYTES = 512 * 1024 * 1024;
-	private static final ValueLayout.OfByte BYTE_LAYOUT = ValueLayout.JAVA_BYTE;
-	private static final ValueLayout.OfInt INT_LE = ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
-	private static final ValueLayout.OfLong LONG_LE = ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
-	private static final ValueLayout.OfFloat FLOAT_LE = ValueLayout.JAVA_FLOAT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
 	private AtlasCacheCodec() {
 	}
@@ -92,7 +87,7 @@ public final class AtlasCacheCodec {
 			return Optional.empty();
 		}
 		try (MappedCacheFile mapped = cacheManager.openMapped(fileName)) {
-			AtlasCacheData.CachedAtlasData decoded = mapped.withSegment(segment -> {
+			AtlasCacheData.CachedAtlasData decoded = mapped.withBytes(segment -> {
 				try {
 					BinaryHeader header = BinaryHeader.readFrom(segment);
 					header.validate(
@@ -111,12 +106,12 @@ public final class AtlasCacheCodec {
 						expectedMaxTextureSize,
 						expectedPackListHash
 					);
-				} catch (IOException _) {
+				} catch (IOException ignored) {
 					return null;
 				}
 			});
 			return Optional.ofNullable(decoded);
-		} catch (IOException _) {
+		} catch (IOException ignored) {
 			return Optional.empty();
 		} finally {
 			cacheManager.closeMapping(fileName);
@@ -186,7 +181,7 @@ public final class AtlasCacheCodec {
 			return Optional.empty();
 		}
 		try (MappedCacheFile mapped = cacheManager.openMapped(fileName)) {
-			AtlasCacheData.CachedAtlasData decoded = mapped.withSegment(segment -> {
+			AtlasCacheData.CachedAtlasData decoded = mapped.withBytes(segment -> {
 				try {
 					BinaryHeader header = BinaryHeader.readFrom(segment);
 					header.validate(
@@ -206,12 +201,12 @@ public final class AtlasCacheCodec {
 						0L,
 						false
 					);
-				} catch (IOException _) {
+				} catch (IOException ignored) {
 					return null;
 				}
 			});
 			return Optional.ofNullable(decoded);
-		} catch (IOException _) {
+		} catch (IOException ignored) {
 			return Optional.empty();
 		} finally {
 			cacheManager.closeMapping(fileName);
@@ -219,7 +214,7 @@ public final class AtlasCacheCodec {
 	}
 
 	private static AtlasCacheData.CachedAtlasData decodePayload(
-		MemorySegment seg,
+		CacheBytes seg,
 		long start,
 		long end,
 		String expectedAtlasLocation,
@@ -235,7 +230,7 @@ public final class AtlasCacheCodec {
 	}
 
 	private static AtlasCacheData.CachedAtlasData decodePayload(
-		MemorySegment seg,
+		CacheBytes seg,
 		long start,
 		long end,
 		String expectedAtlasLocation,
@@ -420,11 +415,11 @@ public final class AtlasCacheCodec {
 	}
 
 	private static final class Cursor {
-		final MemorySegment seg;
+		final CacheBytes seg;
 		final long end;
 		long pos;
 
-		Cursor(MemorySegment seg, long start, long end) {
+		Cursor(CacheBytes seg, long start, long end) {
 			this.seg = seg;
 			this.pos = start;
 			this.end = end;
@@ -438,26 +433,26 @@ public final class AtlasCacheCodec {
 
 		boolean readBool() throws IOException {
 			require(1L);
-			return this.seg.get(BYTE_LAYOUT, this.pos++) != 0;
+			return this.seg.getByte(this.pos++) != 0;
 		}
 
 		int readInt() throws IOException {
 			require(4L);
-			int v = this.seg.get(INT_LE, this.pos);
+			int v = this.seg.getInt(this.pos);
 			this.pos += 4L;
 			return v;
 		}
 
 		long readLong() throws IOException {
 			require(8L);
-			long v = this.seg.get(LONG_LE, this.pos);
+			long v = this.seg.getLong(this.pos);
 			this.pos += 8L;
 			return v;
 		}
 
 		float readFloat() throws IOException {
 			require(4L);
-			float v = this.seg.get(FLOAT_LE, this.pos);
+			float v = this.seg.getFloat(this.pos);
 			this.pos += 4L;
 			return v;
 		}
@@ -466,7 +461,7 @@ public final class AtlasCacheCodec {
 			require(length);
 			byte[] out = new byte[length];
 			if (length > 0) {
-				MemorySegment.copy(this.seg, BYTE_LAYOUT, this.pos, out, 0, length);
+				this.seg.copy(this.pos, out, 0, length);
 				this.pos += length;
 			}
 			return out;

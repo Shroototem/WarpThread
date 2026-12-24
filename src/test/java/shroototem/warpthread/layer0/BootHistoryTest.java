@@ -44,24 +44,14 @@ class BootHistoryTest {
 	}
 
 	@Test
-	void profilerFormatsDirectMillisAndTopReloadListenersSortedDescending() {
+	void profilerFormatsDirectMillis() {
 		StartupProfiler profiler = new StartupProfiler();
 		profiler.recordDurationMillis(StartupPhase.JVM_PRE_BOOT, 1234.5);
 		profiler.recordDurationMillis(StartupPhase.TOTAL_JVM_WALL, 5678.9);
 
 		assertEquals(1234.5, profiler.getDurationMillis(StartupPhase.JVM_PRE_BOOT), 0.01);
 		assertTrue(profiler.isCompleted(StartupPhase.JVM_PRE_BOOT));
-		assertFalse(profiler.isCompleted(StartupPhase.BOOTSTRAP));
-
-		profiler.recordReloadListener("FastListener", 10.0, 2.0, 1150.0);
-		profiler.recordReloadListener("ModelManager", 400.0, 50.0, 500.0);
-		profiler.recordReloadListener("FontManager", 150.0, 10.0, 160.0);
-		profiler.recordReloadListener("com.example.VeryLongModdedPackageName.CustomShaderReloadListener", 25.0, 5.0, 30.0);
-
-		List<StartupProfiler.ReloadListenerTiming> top = profiler.topReloadListeners(2);
-		assertEquals(2, top.size());
-		assertEquals("ModelManager", top.get(0).name());
-		assertEquals("FontManager", top.get(1).name());
+		assertFalse(profiler.isCompleted(StartupPhase.PRE_LAUNCH));
 
 		String summary = profiler.formatSummary("Launch #2 (Warm Cache)", "Layer X Stats: ok");
 		assertTrue(summary.contains("Launch #2 (Warm Cache)"));
@@ -69,11 +59,6 @@ class BootHistoryTest {
 		assertTrue(summary.contains("1234.50 ms"));
 		assertTrue(summary.contains("Total JVM Wall Time"));
 		assertTrue(summary.contains("5678.90 ms"));
-		assertTrue(summary.contains("Top Slowest Reload Listeners (by active work):"));
-		assertTrue(summary.contains("work  450.0 ms"));
-		assertTrue(summary.indexOf("ModelManager") < summary.indexOf("FontManager"));
-		assertTrue(summary.indexOf("FontManager") < summary.indexOf("FastListener"));
-		assertTrue(summary.contains("CustomShaderReloadListener"));
 		assertTrue(summary.contains("Layer X Stats: ok"));
 	}
 }

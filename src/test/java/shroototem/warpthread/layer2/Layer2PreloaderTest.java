@@ -91,7 +91,7 @@ final class Layer2PreloaderTest {
 					preloader.takePreloadedAtlas(atlasLoc, 0, 1024, packHash);
 				assertTrue(atlasOpt.isPresent());
 				assertEquals(1, atlasOpt.get().sprites().size());
-				assertArrayEquals(pixel, atlasOpt.get().sprites().getFirst().mipLevelRgba()[0]);
+				assertArrayEquals(pixel, atlasOpt.get().sprites().get(0).mipLevelRgba()[0]);
 
 				Optional<SpriteBankCache.PreloadedBank> bankOpt =
 					preloader.takePreloadedSpriteBank(bankLoc, packHash);
@@ -104,7 +104,7 @@ final class Layer2PreloaderTest {
 					preloader.takePreloadedUnihex(unihexKey, configHash);
 				assertTrue(unihexOpt.isPresent());
 				assertEquals(1, unihexOpt.get().glyphs().size());
-				assertArrayEquals(glyphBytes, unihexOpt.get().glyphs().getFirst().rawBytes());
+				assertArrayEquals(glyphBytes, unihexOpt.get().glyphs().get(0).rawBytes());
 			}
 
 			// All Arena mappings must be deterministically closed so deleting files succeeds.

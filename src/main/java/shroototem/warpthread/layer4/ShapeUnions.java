@@ -3,6 +3,7 @@ package shroototem.warpthread.layer4;
 import it.unimi.dsi.fastutil.doubles.DoubleList;
 import java.util.List;
 import java.util.concurrent.atomic.LongAdder;
+import net.minecraft.core.Direction;
 import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.DiscreteVoxelShape;
 import net.minecraft.world.phys.shapes.IndexMerger;
@@ -30,6 +31,11 @@ public final class ShapeUnions {
 		}
 
 		@Override
+		public DoubleList coords(VoxelShape shape, Direction.Axis axis) {
+			return ((VoxelShapeAccessor) shape).warpthread$coords(axis);
+		}
+
+		@Override
 		public VoxelShape cube(DiscreteVoxelShape cells) {
 			return CubeVoxelShapeInvoker.warpthread$create(cells);
 		}
@@ -49,7 +55,7 @@ public final class ShapeUnions {
 			VoxelShape sum = null;
 			try {
 				sum = BoxUnion.add(boxes.toArray(VoxelShape[]::new), boxes.size(), ACCESS);
-			} catch (RuntimeException _) {
+			} catch (RuntimeException ignored) {
 				// The game's own way below decides what happens with these boxes.
 			}
 			if (sum != null) {

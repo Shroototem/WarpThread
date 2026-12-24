@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
+import shroototem.warpthread.layer0.GameLoader;
 
 /**
  * A map whose values are made the first time somebody asks for them. For everybody else it behaves like the
@@ -143,7 +144,7 @@ public abstract class OnDemandMap<K, U, V> extends AbstractMap<K, V> {
 
 	/** Makes everything that is still missing, on all cores, as the game would have done. */
 	private void makeAll() {
-		this.pending.keySet().parallelStream().forEach(this::get);
+		this.pending.keySet().parallelStream().forEach(GameLoader.each(this::get));
 	}
 
 	private List<K> keys() {

@@ -135,7 +135,7 @@ public final class AtlasCacheService implements AutoCloseable {
 						data.atlasLocation(), t.getMessage());
 				}
 			});
-		} catch (Throwable _) {
+		} catch (Throwable ignored) {
 			// Executor already shut down.
 		}
 	}
@@ -183,7 +183,7 @@ public final class AtlasCacheService implements AutoCloseable {
 						table.key(), t.getMessage());
 				}
 			});
-		} catch (Throwable _) {
+		} catch (Throwable ignored) {
 			// Executor already shut down.
 		}
 	}
@@ -245,7 +245,7 @@ public final class AtlasCacheService implements AutoCloseable {
 						data.atlasLocation(), t.getMessage());
 				}
 			});
-		} catch (Throwable _) {
+		} catch (Throwable ignored) {
 			// Executor already shut down.
 		}
 	}
@@ -310,7 +310,7 @@ public final class AtlasCacheService implements AutoCloseable {
 			if (!this.writerExecutor.awaitTermination(5L, TimeUnit.SECONDS)) {
 				this.writerExecutor.shutdownNow();
 			}
-		} catch (InterruptedException _) {
+		} catch (InterruptedException ignored) {
 			this.writerExecutor.shutdownNow();
 			Thread.currentThread().interrupt();
 		}

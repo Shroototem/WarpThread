@@ -143,7 +143,7 @@ class ArenaCacheManagerTest {
 		Files.write(file, validBytes);
 
 		try (MappedCacheFile mapped = MappedCacheFile.openReadOnly(file)) {
-			mapped.withSegment(seg -> {
+			mapped.withBytes(seg -> {
 				assertDoesNotThrow(() -> {
 					BinaryHeader read = BinaryHeader.readFrom(seg);
 					assertEquals(header, read);
@@ -168,7 +168,7 @@ class ArenaCacheManagerTest {
 		corrupted[BinaryHeader.SIZE + 3] ^= 0x01;
 		Files.write(file, corrupted);
 		try (MappedCacheFile mapped = MappedCacheFile.openReadOnly(file)) {
-			mapped.withSegment(seg -> {
+			mapped.withBytes(seg -> {
 				assertThrows(IOException.class, () -> {
 					BinaryHeader read = BinaryHeader.readFrom(seg);
 					read.validate(BinaryHeader.VFS_MAGIC, BinaryHeader.CURRENT_SCHEMA_VERSION, FP, mapped.byteSize(), seg);

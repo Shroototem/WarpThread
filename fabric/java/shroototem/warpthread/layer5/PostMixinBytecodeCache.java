@@ -2,7 +2,6 @@ package shroototem.warpthread.layer5;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.lang.foreign.ValueLayout;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -38,8 +37,6 @@ public final class PostMixinBytecodeCache implements AutoCloseable {
 	private static final int INDEX_HEADER_SIZE = 12;
 	private static final int RECORD_SIZE = 32;
 	private static final long MAX_UNCOMPRESSED_TOTAL_BYTES = 64L * 1024L * 1024L;
-	private static final ValueLayout.OfByte BYTE_LAYOUT = ValueLayout.JAVA_BYTE;
-	private static final ValueLayout.OfInt INT_LE = ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
 	private final ArenaCacheManager cacheManager;
 	private final ModpackFingerprint combinedFingerprint;
@@ -120,7 +117,7 @@ public final class PostMixinBytecodeCache implements AutoCloseable {
 		}
 		try {
 			MappedCacheFile mapped = this.cacheManager.openMapped(ArenaCacheManager.BYTECODE_CACHE_FILE);
-			Map<String, CacheRecord> parsed = mapped.withSegment(seg -> {
+			Map<String, CacheRecord> parsed = mapped.withBytes(seg -> {
 				try {
 					BinaryHeader header = BinaryHeader.readFrom(seg);
 					header.validate(
@@ -134,9 +131,9 @@ public final class PostMixinBytecodeCache implements AutoCloseable {
 					if (header.payloadSize() < INDEX_HEADER_SIZE) {
 						return null;
 					}
-					int count = seg.get(INT_LE, payloadBase);
-					int poolRelOffset = seg.get(INT_LE, payloadBase + 4L);
-					int poolSize = seg.get(INT_LE, payloadBase + 8L);
+					int count = seg.getInt(payloadBase);
+					int poolRelOffset = seg.getInt(payloadBase + 4L);
+					int poolSize = seg.getInt(payloadBase + 8L);
 					if (count < 0 || poolRelOffset < 0 || poolSize < 0) {
 						return null;
 					}
@@ -150,25 +147,25 @@ public final class PostMixinBytecodeCache implements AutoCloseable {
 					Map<String, CacheRecord> map = new HashMap<>(Math.max(16, count * 2));
 					for (int i = 0; i < count; i++) {
 						long rowOff = payloadBase + INDEX_HEADER_SIZE + (long) i * RECORD_SIZE;
-						int nameOff = seg.get(INT_LE, rowOff);
-						int nameLen = seg.get(INT_LE, rowOff + 4L);
-						int inputLen = seg.get(INT_LE, rowOff + 8L);
-						int inputCrc = seg.get(INT_LE, rowOff + 12L);
-						int uncompLen = seg.get(INT_LE, rowOff + 16L);
-						int compLen = seg.get(INT_LE, rowOff + 20L);
-						long dataOff = Integer.toUnsignedLong(seg.get(INT_LE, rowOff + 24L));
+						int nameOff = seg.getInt(rowOff);
+						int nameLen = seg.getInt(rowOff + 4L);
+						int inputLen = seg.getInt(rowOff + 8L);
+						int inputCrc = seg.getInt(rowOff + 12L);
+						int uncompLen = seg.getInt(rowOff + 16L);
+						int compLen = seg.getInt(rowOff + 20L);
+						long dataOff = Integer.toUnsignedLong(seg.getInt(rowOff + 24L));
 						if (nameOff < 0 || nameLen < 0 || nameOff > poolSize - nameLen
 							|| uncompLen < 4 || compLen < 0
 							|| dataOff < dataBlobBase || dataOff + compLen > dataBlobMax) {
 							return null;
 						}
 						byte[] nameBytes = new byte[nameLen];
-						java.lang.foreign.MemorySegment.copy(seg, BYTE_LAYOUT, payloadBase + poolRelOffset + nameOff, nameBytes, 0, nameLen);
+						seg.copy(payloadBase + poolRelOffset + nameOff, nameBytes, 0, nameLen);
 						String className = new String(nameBytes, StandardCharsets.UTF_8);
 						map.put(className, new CacheRecord(inputLen, inputCrc, uncompLen, compLen, payloadBase + dataOff));
 					}
 					return map;
-				} catch (IOException _) {
+				} catch (IOException ignored) {
 					return null;
 				}
 			});
@@ -179,7 +176,7 @@ public final class PostMixinBytecodeCache implements AutoCloseable {
 			this.mappedFile = mapped;
 			this.indexMap = parsed;
 			return true;
-		} catch (IOException _) {
+		} catch (IOException ignored) {
 			this.cacheManager.closeMapping(ArenaCacheManager.BYTECODE_CACHE_FILE);
 			return false;
 		}
@@ -238,7 +235,7 @@ public final class PostMixinBytecodeCache implements AutoCloseable {
 			}
 			this.cacheHits.increment();
 			return out;
-		} catch (IOException | RuntimeException _) {
+		} catch (IOException | RuntimeException ignored) {
 			this.cacheMisses.increment();
 			return null;
 		}
@@ -306,7 +303,7 @@ public final class PostMixinBytecodeCache implements AutoCloseable {
 				}
 			}
 			return true;
-		} catch (RuntimeException _) {
+		} catch (RuntimeException ignored) {
 			return false;
 		}
 	}
@@ -518,7 +515,7 @@ public final class PostMixinBytecodeCache implements AutoCloseable {
 					try {
 						byte[] comp = existing.copyBytes(r.absoluteDataOffset(), r.compressedLength());
 						merged.put(entry.getKey(), new RecordedEntry(r.inputLength(), r.inputCrc32(), r.uncompressedLength(), comp));
-					} catch (RuntimeException _) {
+					} catch (RuntimeException ignored) {
 						// Drop unreadable entry.
 					}
 				}

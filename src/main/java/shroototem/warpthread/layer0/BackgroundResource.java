@@ -92,9 +92,9 @@ public final class BackgroundResource<T extends AutoCloseable> {
 		if (isOpening()) {
 			try {
 				this.finished.get(waitMillis, TimeUnit.MILLISECONDS);
-			} catch (InterruptedException _) {
+			} catch (InterruptedException ignored) {
 				Thread.currentThread().interrupt();
-			} catch (ExecutionException | TimeoutException _) {
+			} catch (ExecutionException | TimeoutException ignored) {
 				// It closes itself once it is done.
 			}
 		}
@@ -110,7 +110,7 @@ public final class BackgroundResource<T extends AutoCloseable> {
 		}
 		try {
 			resource.close();
-		} catch (Exception _) {
+		} catch (Exception ignored) {
 			// Nobody uses it any more.
 		}
 	}

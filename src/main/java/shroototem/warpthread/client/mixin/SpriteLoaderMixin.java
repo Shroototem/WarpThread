@@ -1,13 +1,11 @@
 package shroototem.warpthread.client.mixin;
 
-import java.util.Collection;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Consumer;
 import net.minecraft.client.renderer.texture.SpriteContents;
 import net.minecraft.client.renderer.texture.SpriteLoader;
 import net.minecraft.client.renderer.texture.atlas.SpriteResourceLoader;
@@ -21,19 +19,19 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import shroototem.warpthread.WarpThread;
 import shroototem.warpthread.WarpThreadRuntime;
 import shroototem.warpthread.client.layer2.AtlasPreCompositeCache;
 import shroototem.warpthread.client.layer2.ClientAtlasCacheBridge;
 import shroototem.warpthread.client.layer2.ClientSpriteBankBridge;
+import shroototem.warpthread.client.layer2.PackListHash;
 import shroototem.warpthread.layer0.LayerId;
 import shroototem.warpthread.layer2.AtlasCacheData;
 import shroototem.warpthread.layer2.AtlasCacheService;
 import shroototem.warpthread.layer2.SpriteBankCache;
 
-@Mixin(SpriteLoader.class)
+@Mixin(value = SpriteLoader.class, priority = 500)
 public abstract class SpriteLoaderMixin {
 	@Shadow
 	@Final
@@ -54,22 +52,6 @@ public abstract class SpriteLoaderMixin {
 
 	@Unique
 	private final AtomicInteger warpthread$bankHits = new AtomicInteger();
-
-	@SuppressWarnings({"rawtypes", "unchecked"})
-	@Redirect(
-		method = "lambda$stitch$2(Ljava/util/Map;I)V",
-		at = @At(
-			value = "INVOKE",
-			target = "Ljava/util/Collection;forEach(Ljava/util/function/Consumer;)V"
-		)
-	)
-	private static void warpthread$parallelMipmapLoop(Collection values, Consumer action) {
-		if (WarpThreadRuntime.layerState().isEnabled(LayerId.LAYER_2_ATLAS) && values.size() >= 128) {
-			values.parallelStream().forEach(action);
-		} else {
-			values.forEach(action);
-		}
-	}
 
 	@Shadow
 	public abstract CompletableFuture<SpriteLoader.Preparations> loadAndStitch(
@@ -102,7 +84,7 @@ public abstract class SpriteLoaderMixin {
 		}
 
 		long atlasStartNanos = System.nanoTime();
-		long packListHash = ClientAtlasCacheBridge.computePackListHash(resourceManager);
+		long packListHash = PackListHash.compute(resourceManager);
 		CompletableFuture<Optional<SpriteLoader.Preparations>> cachedAttempt = CompletableFuture.supplyAsync(() -> {
 			long t0 = System.nanoTime();
 			Optional<AtlasCacheData.CachedAtlasData> cached =
@@ -155,7 +137,7 @@ public abstract class SpriteLoaderMixin {
 		cir.setReturnValue(result);
 	}
 
-	@ModifyVariable(method = "loadAndStitch", at = @At("STORE"), ordinal = 0)
+	@ModifyVariable(method = "loadAndStitch", at = @At("STORE"), ordinal = 0, require = 0)
 	private SpriteResourceLoader warpthread$wrapSpriteResourceLoader(
 		SpriteResourceLoader original,
 		ResourceManager resourceManager,
@@ -169,7 +151,7 @@ public abstract class SpriteLoaderMixin {
 			return original;
 		}
 		String atlasKey = this.location.toString();
-		long packListHash = ClientAtlasCacheBridge.computePackListHash(resourceManager);
+		long packListHash = PackListHash.compute(resourceManager);
 
 		Optional<SpriteBankCache.PreloadedBank> preloadedOpt = service.takePreloadedSpriteBank(atlasKey, packListHash);
 		if (preloadedOpt.isPresent()) {
@@ -257,7 +239,7 @@ public abstract class SpriteLoaderMixin {
 		this.warpthread$activePreloadedBank = null;
 		final AtomicInteger bankHitCounter = this.warpthread$bankHits;
 		if (activeBank != null || activePreloaded != null) {
-			future = future.whenComplete((_, _) -> {
+			future = future.whenComplete((result, error) -> {
 				int hits = bankHitCounter.getAndSet(0);
 				if (activeBank != null) {
 					activeBank.close();
@@ -273,7 +255,7 @@ public abstract class SpriteLoaderMixin {
 		}
 
 		long atlasStartNanos = System.nanoTime();
-		long packListHash = ClientAtlasCacheBridge.computePackListHash(resourceManager);
+		long packListHash = PackListHash.compute(resourceManager);
 		cir.setReturnValue(future.thenApply(prep -> {
 			CompletableFuture<Void> readyWithSnapshot = prep.readyForUpload().thenRunAsync(() -> {
 				double elapsedMs = (System.nanoTime() - atlasStartNanos) / 1_000_000.0;

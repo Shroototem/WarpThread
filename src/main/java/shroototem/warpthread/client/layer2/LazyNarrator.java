@@ -19,7 +19,7 @@ public final class LazyNarrator implements Narrator {
 			Narrator resolved;
 			try {
 				resolved = Narrator.getNarrator();
-			} catch (Throwable _) {
+			} catch (Throwable ignored) {
 				resolved = Narrator.EMPTY;
 			}
 			this.delegate = resolved != null ? resolved : Narrator.EMPTY;
@@ -27,10 +27,17 @@ public final class LazyNarrator implements Narrator {
 		}
 	}
 
+	//? if >=1.21.5 {
 	@Override
 	public void say(String msg, boolean interrupt, float volume) {
 		ensureInitialized().say(msg, interrupt, volume);
 	}
+	//?} else {
+	/*@Override
+	public void say(String msg, boolean interrupt) {
+		ensureInitialized().say(msg, interrupt);
+	}
+	*///?}
 
 	@Override
 	public void clear() {

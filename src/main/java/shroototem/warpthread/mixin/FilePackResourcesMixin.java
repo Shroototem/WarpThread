@@ -11,6 +11,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.server.packs.FilePackResources;
+//? if >=1.20.5
 import net.minecraft.server.packs.PackLocationInfo;
 import net.minecraft.server.packs.PackResources;
 import net.minecraft.server.packs.PackType;
@@ -29,9 +30,15 @@ import shroototem.warpthread.layer1.VfsService;
 
 @Mixin(FilePackResources.class)
 public abstract class FilePackResourcesMixin {
+	//? if >=1.20.2 {
 	@Shadow
 	@Final
 	private String prefix;
+	//?} else {
+	/*@Shadow
+	@Final
+	private File file;
+	*///?}
 
 	@Unique
 	private Path warpthread$archivePath;
@@ -39,10 +46,17 @@ public abstract class FilePackResourcesMixin {
 	@Unique
 	private final Map<PackType, Set<String>> warpthread$namespaces = new ConcurrentHashMap<>();
 
+	//? if >=1.20.2 {
 	@Inject(method = "<init>", at = @At("TAIL"))
 	private void warpthread$captureArchivePath(
+		//? if >=1.20.5 {
 		PackLocationInfo location,
 		@Coerce Object zipFileAccess,
+		//?} else {
+		/*String name,
+		@Coerce Object zipFileAccess,
+		boolean builtin,
+		*///?}
 		String prefix,
 		CallbackInfo ci
 	) {
@@ -52,6 +66,22 @@ public abstract class FilePackResourcesMixin {
 				this.warpthread$archivePath = file.toPath().toAbsolutePath().normalize();
 			}
 		}
+	}
+	//?} else {
+	/*@Inject(method = "<init>", at = @At("TAIL"))
+	private void warpthread$captureArchivePath(CallbackInfo ci) {
+		if (this.file != null) {
+			this.warpthread$archivePath = this.file.toPath().toAbsolutePath().normalize();
+		}
+	}
+	*///?}
+
+	@Unique
+	private String warpthread$prefix() {
+		//? if >=1.20.2 {
+		return this.prefix;
+		//?} else
+		//return "";
 	}
 
 	@Inject(
@@ -68,7 +98,7 @@ public abstract class FilePackResourcesMixin {
 		if (archiveId == null) {
 			return;
 		}
-		String fullPath = this.prefix.isEmpty() ? path : this.prefix + "/" + path;
+		String fullPath = warpthread$prefix().isEmpty() ? path : warpthread$prefix() + "/" + path;
 		Optional<IoSupplier<InputStream>> result = service.getResource(archiveId, fullPath);
 		if (result != null) {
 			cir.setReturnValue(result.orElse(null));
@@ -89,7 +119,7 @@ public abstract class FilePackResourcesMixin {
 		if (archiveId == null) {
 			return;
 		}
-		Set<String> namespaces = service.getNamespaces(archiveId, this.prefix, packType);
+		Set<String> namespaces = service.getNamespaces(archiveId, warpthread$prefix(), packType);
 		if (namespaces != null) {
 			cir.setReturnValue(namespaces);
 		}
@@ -129,7 +159,7 @@ public abstract class FilePackResourcesMixin {
 		if (archiveId == null) {
 			return;
 		}
-		if (service.listResources(archiveId, this.prefix, packType, namespace, path, true, output)) {
+		if (service.listResources(archiveId, warpthread$prefix(), packType, namespace, path, true, output)) {
 			ci.cancel();
 		}
 	}

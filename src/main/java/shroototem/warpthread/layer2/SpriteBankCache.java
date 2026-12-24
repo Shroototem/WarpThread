@@ -1,8 +1,6 @@
 package shroototem.warpthread.layer2;
 
 import java.io.IOException;
-import java.lang.foreign.MemorySegment;
-import java.lang.foreign.ValueLayout;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
@@ -19,6 +17,7 @@ import java.util.zip.CRC32;
 import shroototem.warpthread.layer0.ArenaCacheManager;
 import shroototem.warpthread.layer0.AtomicFileIO;
 import shroototem.warpthread.layer0.BinaryHeader;
+import shroototem.warpthread.layer0.CacheBytes;
 import shroototem.warpthread.layer0.Lz4BlockCodec;
 import shroototem.warpthread.layer0.MappedCacheFile;
 import shroototem.warpthread.layer0.ModpackFingerprint;
@@ -30,10 +29,6 @@ public final class SpriteBankCache {
 	private static final int FLAG_ANIMATED = 4;
 	private static final int WRITE_BUFFER_BYTES = 256 * 1024;
 
-	private static final ValueLayout.OfByte BYTE_LAYOUT = ValueLayout.JAVA_BYTE;
-	private static final ValueLayout.OfInt INT_LE = ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
-	private static final ValueLayout.OfLong LONG_LE = ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
-	private static final ValueLayout.OfFloat FLOAT_LE = ValueLayout.JAVA_FLOAT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
 	public record CachedBankSprite(
 		String spriteId,
@@ -237,12 +232,12 @@ public final class SpriteBankCache {
 		MappedCacheFile mapped;
 		try {
 			mapped = cacheManager.openMapped(fileName);
-		} catch (IOException _) {
+		} catch (IOException ignored) {
 			return Optional.empty();
 		}
 
 		try {
-			Map<String, EntryMeta> index = mapped.withSegment(seg -> {
+			Map<String, EntryMeta> index = mapped.withBytes(seg -> {
 				try {
 					BinaryHeader header = BinaryHeader.readFrom(seg);
 					header.validate(
@@ -253,7 +248,7 @@ public final class SpriteBankCache {
 						seg
 					);
 					return readToc(seg, BinaryHeader.SIZE, mapped.byteSize(), atlasLocation, expectedPackListHash);
-				} catch (IOException _) {
+				} catch (IOException ignored) {
 					return null;
 				}
 			});
@@ -263,7 +258,7 @@ public final class SpriteBankCache {
 				return Optional.empty();
 			}
 			return Optional.of(new Reader(cacheManager, fileName, mapped, index));
-		} catch (Throwable _) {
+		} catch (Throwable ignored) {
 			cacheManager.closeMapping(fileName);
 			mapped.close();
 			return Optional.empty();
@@ -281,7 +276,7 @@ public final class SpriteBankCache {
 		try (MappedCacheFile mapped = cacheManager.openMapped(fileName)) {
 			record TocHeader(String atlasLocation, long packListHash, Map<String, EntryMeta> entries) {
 			}
-			TocHeader toc = mapped.withSegment(seg -> {
+			TocHeader toc = mapped.withBytes(seg -> {
 				try {
 					BinaryHeader header = BinaryHeader.readFrom(seg);
 					header.validate(
@@ -300,7 +295,7 @@ public final class SpriteBankCache {
 					}
 					Map<String, EntryMeta> entries = readTocEntries(c, spriteCount, mapped.byteSize());
 					return entries == null ? null : new TocHeader(atlasLocation, packListHash, entries);
-				} catch (IOException _) {
+				} catch (IOException ignored) {
 					return null;
 				}
 			});
@@ -317,7 +312,7 @@ public final class SpriteBankCache {
 				}
 			});
 			return Optional.of(new PreloadedBank(toc.atlasLocation(), toc.packListHash(), decoded));
-		} catch (Throwable _) {
+		} catch (Throwable ignored) {
 			return Optional.empty();
 		} finally {
 			cacheManager.closeMapping(fileName);
@@ -325,7 +320,7 @@ public final class SpriteBankCache {
 	}
 
 	private static Map<String, EntryMeta> readToc(
-		MemorySegment seg,
+		CacheBytes seg,
 		long start,
 		long end,
 		String expectedAtlasLocation,
@@ -428,7 +423,7 @@ public final class SpriteBankCache {
 					anim,
 					mip0
 				);
-			} catch (Throwable _) {
+			} catch (Throwable ignored) {
 				return null;
 			}
 		}
@@ -520,11 +515,11 @@ public final class SpriteBankCache {
 	}
 
 	private static final class Cursor {
-		final MemorySegment seg;
+		final CacheBytes seg;
 		final long end;
 		long pos;
 
-		Cursor(MemorySegment seg, long start, long end) {
+		Cursor(CacheBytes seg, long start, long end) {
 			this.seg = seg;
 			this.pos = start;
 			this.end = end;
@@ -538,26 +533,26 @@ public final class SpriteBankCache {
 
 		byte readByte() throws IOException {
 			require(1L);
-			return this.seg.get(BYTE_LAYOUT, this.pos++);
+			return this.seg.getByte(this.pos++);
 		}
 
 		int readInt() throws IOException {
 			require(4L);
-			int v = this.seg.get(INT_LE, this.pos);
+			int v = this.seg.getInt(this.pos);
 			this.pos += 4L;
 			return v;
 		}
 
 		long readLong() throws IOException {
 			require(8L);
-			long v = this.seg.get(LONG_LE, this.pos);
+			long v = this.seg.getLong(this.pos);
 			this.pos += 8L;
 			return v;
 		}
 
 		float readFloat() throws IOException {
 			require(4L);
-			float v = this.seg.get(FLOAT_LE, this.pos);
+			float v = this.seg.getFloat(this.pos);
 			this.pos += 4L;
 			return v;
 		}
@@ -566,7 +561,7 @@ public final class SpriteBankCache {
 			require(length);
 			byte[] out = new byte[length];
 			if (length > 0) {
-				MemorySegment.copy(this.seg, BYTE_LAYOUT, this.pos, out, 0, length);
+				this.seg.copy(this.pos, out, 0, length);
 				this.pos += length;
 			}
 			return out;

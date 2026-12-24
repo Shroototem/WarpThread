@@ -6,6 +6,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -306,7 +307,7 @@ public final class VfsIndexBuilder {
 		}
 		try {
 			return FileChannel.open(scanned.target().path(), StandardOpenOption.READ);
-		} catch (IOException _) {
+		} catch (IOException ignored) {
 			return null;
 		}
 	}
@@ -365,11 +366,11 @@ public final class VfsIndexBuilder {
 						}
 					}
 					return total == expectedLen ? out : null;
-				} catch (DataFormatException _) {
+				} catch (DataFormatException ignored) {
 					return null;
 				}
 			}
-		} catch (IOException _) {
+		} catch (IOException ignored) {
 			return null;
 		}
 		return null;
@@ -394,7 +395,8 @@ public final class VfsIndexBuilder {
 	}
 
 	private static void addSingleArchive(Path file, Map<String, ArchiveTarget> out) {
-		if (file == null || !Files.isRegularFile(file)) {
+		// A mod inside of another mod's file cannot be read directly.
+		if (file == null || file.getFileSystem() != FileSystems.getDefault() || !Files.isRegularFile(file)) {
 			return;
 		}
 		Path namePath = file.getFileName();
@@ -413,7 +415,7 @@ public final class VfsIndexBuilder {
 		try {
 			BasicFileAttributes attrs = Files.readAttributes(normalized, BasicFileAttributes.class);
 			out.put(key, new ArchiveTarget(key, normalized, attrs.size(), attrs.lastModifiedTime().toMillis()));
-		} catch (IOException _) {
+		} catch (IOException ignored) {
 			// Skip unreadable file.
 		}
 	}
@@ -440,11 +442,11 @@ public final class VfsIndexBuilder {
 				try {
 					BasicFileAttributes attrs = Files.readAttributes(normalized, BasicFileAttributes.class);
 					out.put(key, new ArchiveTarget(key, normalized, attrs.size(), attrs.lastModifiedTime().toMillis()));
-				} catch (IOException _) {
+				} catch (IOException ignored) {
 					// Skip unreadable file.
 				}
 			});
-		} catch (IOException _) {
+		} catch (IOException ignored) {
 			// Skip unreadable directory.
 		}
 	}

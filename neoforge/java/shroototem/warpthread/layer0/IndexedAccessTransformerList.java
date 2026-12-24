@@ -1,6 +1,7 @@
 package shroototem.warpthread.layer0;
 
 import java.io.IOException;
+//? if >=1.21.3
 import java.io.Reader;
 import java.net.URISyntaxException;
 import java.nio.file.Path;
@@ -11,7 +12,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import net.neoforged.accesstransformer.AccessTransformer;
+//? if >=1.21.3 {
 import net.neoforged.accesstransformer.AccessTransformerList;
+//?} else
+//import net.neoforged.accesstransformer.parser.AccessTransformerList;
 import net.neoforged.accesstransformer.TargetType;
 import org.objectweb.asm.Type;
 
@@ -63,6 +67,7 @@ final class IndexedAccessTransformerList extends AccessTransformerList {
 		}
 	}
 
+	//? if >=1.21.3 {
 	@Override
 	public void loadAT(Reader reader, String originName) throws IOException {
 		try {
@@ -71,6 +76,16 @@ final class IndexedAccessTransformerList extends AccessTransformerList {
 			this.index = null;
 		}
 	}
+	//?} else {
+	/*@Override
+	public void loadAT(org.antlr.v4.runtime.CharStream stream) {
+		try {
+			this.delegate.loadAT(stream);
+		} finally {
+			this.index = null;
+		}
+	}
+	*///?}
 
 	@Override
 	public Map<String, List<AccessTransformer<?>>> getAccessTransformers() {
@@ -106,6 +121,24 @@ final class IndexedAccessTransformerList extends AccessTransformerList {
 			}
 		}
 		return result;
+	}
+
+	/** Whether this one answers like the original. Also loads everything the lookups need. */
+	boolean agrees() {
+		List<String> names = classNames();
+		int step = Math.max(1, names.size() / 8);
+		for (int i = 0; i < names.size(); i += step) {
+			if (!sameAnswer(Type.getObjectType(names.get(i).replace('.', '/')))) {
+				return false;
+			}
+		}
+		return sameAnswer(Type.getObjectType("shroototem/warpthread/NotATarget"))
+			&& this.delegate.getTargets().equals(getTargets());
+	}
+
+	private boolean sameAnswer(Type type) {
+		return this.delegate.getTransformersForTarget(type).equals(getTransformersForTarget(type))
+			&& this.delegate.containsClassTarget(type) == containsClassTarget(type);
 	}
 
 	/** Target class names, for the self-check. */

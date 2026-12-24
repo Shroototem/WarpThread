@@ -11,7 +11,7 @@ import shroototem.warpthread.client.layer1.ClientWarmup;
 @Mixin(CommonModLoader.class)
 public abstract class ClientWarmupMixin {
 	@Inject(
-		method = "begin(Ljava/lang/Runnable;Z)V",
+		method = "begin",
 		at = @At(
 			value = "INVOKE",
 			target = "Lnet/neoforged/fml/ModLoader;runInitTask(Ljava/lang/String;Ljava/util/concurrent/Executor;Ljava/lang/Runnable;Ljava/lang/Runnable;)V",
@@ -19,9 +19,7 @@ public abstract class ClientWarmupMixin {
 		),
 		require = 0
 	)
-	private static void warpthread$prepareClient(Runnable periodicTask, boolean datagen, CallbackInfo ci) {
-		if (!datagen) {
-			ClientWarmup.start();
-		}
+	private static void warpthread$prepareClient(CallbackInfo ci) {
+		ClientWarmup.start();
 	}
 }

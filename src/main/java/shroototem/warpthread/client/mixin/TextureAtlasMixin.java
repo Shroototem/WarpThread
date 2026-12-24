@@ -26,6 +26,7 @@ import shroototem.warpthread.WarpThread;
 import shroototem.warpthread.WarpThreadRuntime;
 import shroototem.warpthread.client.layer2.AtlasPreCompositeCache;
 import shroototem.warpthread.client.layer2.WarpThreadSpriteContentsBridge;
+import shroototem.warpthread.layer0.GameLoader;
 import shroototem.warpthread.layer0.LayerId;
 import shroototem.warpthread.layer2.AtlasCacheService;
 import shroototem.warpthread.layer2.AtlasPixelCompositor;
@@ -127,7 +128,7 @@ public abstract class TextureAtlasMixin {
 					NativeImage img = pre[level];
 					int mipW = this.width >> level;
 					int mipH = this.height >> level;
-					if (img == null || img.isClosed() || img.getWidth() != mipW || img.getHeight() != mipH) {
+					if (img == null || img.getPointer() == 0L || img.getWidth() != mipW || img.getHeight() != mipH) {
 						AtlasPreCompositeCache.closeImages(pre);
 						pre = null;
 						break;
@@ -213,7 +214,7 @@ public abstract class TextureAtlasMixin {
 			int pad = ((TextureAtlasSpriteAccessor) sprite).warpthread$getPadding();
 			for (int level = 0; level <= this.maxMipLevel; level++) {
 				NativeImage src = mips[level];
-				if (src == null || src.isClosed() || src.format() != NativeImage.Format.RGBA) {
+				if (src == null || src.getPointer() == 0L || src.format() != NativeImage.Format.RGBA) {
 					return;
 				}
 				int mipW = this.width >> level;
@@ -239,7 +240,7 @@ public abstract class TextureAtlasMixin {
 				int lvl = level;
 				try (NativeImage composite = new NativeImage(NativeImage.Format.RGBA, mipW, mipH, true)) {
 					ByteBuffer dstBuf = MemoryUtil.memByteBuffer(composite.getPointer(), mipW * mipH * 4);
-					IntStream.range(0, staticSprites.size()).parallel().forEach(i -> {
+					IntStream.range(0, staticSprites.size()).parallel().forEach(GameLoader.eachIndex(i -> {
 						TextureAtlasSprite sprite = staticSprites.get(i);
 						SpriteContents contents = sprite.contents();
 						NativeImage src = ((WarpThreadSpriteContentsBridge) contents).warpthread$getByMipLevel()[lvl];
@@ -253,7 +254,7 @@ public abstract class TextureAtlasMixin {
 							srcBuf, src.getWidth(), sw, sh,
 							dstBuf, mipW, dx, dy, pad
 						);
-					});
+					}));
 					RenderSystem.getDevice().createCommandEncoder().writeToTexture(
 						//? if >=26.2 {
 						destTex, composite, lvl, 0, 0, 0

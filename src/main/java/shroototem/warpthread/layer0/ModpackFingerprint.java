@@ -36,7 +36,7 @@ public record ModpackFingerprint(long high, long low) {
 		try {
 			String text = Files.readString(file, StandardCharsets.UTF_8).trim();
 			return Optional.of(fromHex(text));
-		} catch (IOException | IllegalArgumentException _) {
+		} catch (IOException | IllegalArgumentException ignored) {
 			return Optional.empty();
 		}
 	}

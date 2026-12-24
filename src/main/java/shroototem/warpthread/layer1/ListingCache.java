@@ -39,7 +39,7 @@ final class ListingCache {
 			}
 			try {
 				return new Question(Integer.parseInt(parts[0]), parts[1], parts[2], parts[3]);
-			} catch (NumberFormatException _) {
+			} catch (NumberFormatException ignored) {
 				return null;
 			}
 		}
@@ -89,7 +89,7 @@ final class ListingCache {
 						if (question != null && !this.listings.containsKey(question)) {
 							this.listings.putIfAbsent(question, this.builder.build(question));
 						}
-					} catch (RuntimeException _) {
+					} catch (RuntimeException ignored) {
 						// The index was closed, or whoever asks for it gets the same error.
 					}
 				}
@@ -119,7 +119,7 @@ final class ListingCache {
 	static List<String> read(Path file) {
 		try {
 			return Files.isRegularFile(file) ? Files.readAllLines(file) : List.of();
-		} catch (IOException | RuntimeException _) {
+		} catch (IOException | RuntimeException ignored) {
 			return List.of();
 		}
 	}

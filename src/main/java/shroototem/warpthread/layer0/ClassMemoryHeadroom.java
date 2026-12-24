@@ -134,7 +134,7 @@ public final class ClassMemoryHeadroom {
 
 		Limit(long lowest, long freePercent) {
 			this.lowest = lowest;
-			this.growth = 100.0 / (100.0 - Math.clamp(freePercent, 1L, 90L));
+			this.growth = 100.0 / (100.0 - Clamp.of(freePercent, 1L, 90L));
 			this.limit = lowest;
 		}
 

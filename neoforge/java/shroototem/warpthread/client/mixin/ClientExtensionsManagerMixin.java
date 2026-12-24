@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import shroototem.warpthread.layer0.ParallelModEventDispatcher;
 
-@Mixin(ClientExtensionsManager.class)
+@Mixin(value = ClientExtensionsManager.class, priority = 500)
 public abstract class ClientExtensionsManagerMixin {
 	@WrapMethod(method = "register")
 	private static <T, E> void warpthread$syncRegister(
@@ -30,7 +30,8 @@ public abstract class ClientExtensionsManagerMixin {
 		at = @At(
 			value = "INVOKE",
 			target = "Lnet/neoforged/fml/ModLoader;postEvent(Lnet/neoforged/bus/api/Event;)V"
-		)
+		),
+		require = 0
 	)
 	private static void warpthread$parallelInit(Event event) {
 		ParallelModEventDispatcher.postEventParallel(

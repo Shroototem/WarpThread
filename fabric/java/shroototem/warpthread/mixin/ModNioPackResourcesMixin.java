@@ -51,7 +51,7 @@ public abstract class ModNioPackResourcesMixin {
 			return;
 		}
 		if (this.basePaths != null && this.basePaths.size() == 1) {
-			Path base = this.basePaths.getFirst();
+			Path base = this.basePaths.get(0);
 			PathNormalization.ResolvedZipLocation resolved =
 				PathNormalization.extractArchivePathFromZipFsPath(base).orElse(null);
 			if (resolved != null) {
@@ -60,7 +60,7 @@ public abstract class ModNioPackResourcesMixin {
 			} else if (base != null && base.getFileSystem() != FileSystems.getDefault() && this.mod != null) {
 				ModOrigin origin = this.mod.getOrigin();
 				if (origin != null && origin.getKind() == ModOrigin.Kind.PATH && origin.getPaths().size() == 1) {
-					this.warpthread$zipArchivePath = origin.getPaths().getFirst().toAbsolutePath().normalize();
+					this.warpthread$zipArchivePath = origin.getPaths().get(0).toAbsolutePath().normalize();
 					String rawSub = PathNormalization.normalizeZipEntryPath(base.toString());
 					this.warpthread$zipSubPrefix = rawSub.isEmpty() ? "" : PathNormalization.normalizePrefix(rawSub);
 				}
@@ -80,7 +80,7 @@ public abstract class ModNioPackResourcesMixin {
 			return;
 		}
 		PathNormalization.ResolvedZipLocation resolved =
-			PathNormalization.extractArchivePathFromZipFsPath(basePaths.getFirst()).orElse(null);
+			PathNormalization.extractArchivePathFromZipFsPath(basePaths.get(0)).orElse(null);
 		if (resolved == null) {
 			return;
 		}

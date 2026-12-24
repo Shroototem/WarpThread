@@ -25,6 +25,7 @@
 			"shroototem.warpthread.client.WarpThreadClient"
 		]
 	},
+	"accessWidener": "${access_widener}",
 	"mixins": [
 		"warpthread.mixins.json",
 		{

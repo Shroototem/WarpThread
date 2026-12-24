@@ -25,14 +25,12 @@ public abstract class BlockCallbacksMixin {
 	@Final
 	private Set<Block> addedBlocks;
 
-	@Unique
-	private long warpthread$bakeStartNanos;
-
 	@Inject(method = "onBake", at = @At("HEAD"))
 	private void warpthread$deferBlockStateCaches(Registry<Block> registry, CallbackInfo ci) {
-		this.warpthread$bakeStartNanos = System.nanoTime();
+		long start = System.nanoTime();
 		warpthread$makeRoomForStates(registry);
 		if (!WarpThreadRuntime.layerState().isEnabled(LayerId.LAYER_0_CORE)
+			|| !LazyBlockStateStats.isOurs()
 			|| this.addedBlocks == null
 			|| this.addedBlocks.isEmpty()) {
 			return;
@@ -41,10 +39,12 @@ public abstract class BlockCallbacksMixin {
 		int states = 0;
 		for (Block block : this.addedBlocks) {
 			states += block.getStateDefinition().getPossibleStates().size();
+			//? if <1.21.2
+			//block.getLootTable();
 		}
 		this.addedBlocks.clear();
 		LazyBlockStateStats.recordDeferred(blocks, states);
-		double ms = (System.nanoTime() - this.warpthread$bakeStartNanos) / 1_000_000.0;
+		double ms = (System.nanoTime() - start) / 1_000_000.0;
 		WarpThread.LOGGER.info(
 			"[WarpThread] Deferred BlockState.initCache (lazy on-demand): blocks={}, states={} in {} ms.",
 			blocks, states, String.format(Locale.ROOT, "%.1f", ms)
@@ -64,14 +64,6 @@ public abstract class BlockCallbacksMixin {
 		}
 		if (mapper.warpthread$things() instanceof ArrayList<?> things) {
 			things.ensureCapacity(states);
-		}
-	}
-
-	@Inject(method = "onBake", at = @At("RETURN"))
-	private void warpthread$finishOnBakeTiming(Registry<Block> registry, CallbackInfo ci) {
-		double totalMs = (System.nanoTime() - this.warpthread$bakeStartNanos) / 1_000_000.0;
-		if (totalMs >= 20.0) {
-			WarpThreadRuntime.profiler().recordInitPhase("BlockCallbacks.onBake (total)", totalMs);
 		}
 	}
 }

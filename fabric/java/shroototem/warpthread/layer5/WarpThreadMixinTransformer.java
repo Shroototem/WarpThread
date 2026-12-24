@@ -147,7 +147,7 @@ public final class WarpThreadMixinTransformer implements IMixinTransformer {
 			if (this.unvisitedCountSupplier.getAsInt() > 0) {
 				return false;
 			}
-		} catch (Throwable _) {
+		} catch (Throwable ignored) {
 			return false;
 		}
 		if (this.allTransformableTargets.contains(name)) {
@@ -172,7 +172,7 @@ public final class WarpThreadMixinTransformer implements IMixinTransformer {
 		if (this.prefetchService != null && this.layerState.isEnabled(LayerId.LAYER_3_PREFETCH)) {
 			try {
 				this.prefetchService.recordLoadedClass(name);
-			} catch (Throwable _) {
+			} catch (Throwable ignored) {
 				// Recording must never interfere with class loading.
 			}
 		}
@@ -195,7 +195,7 @@ public final class WarpThreadMixinTransformer implements IMixinTransformer {
 				if (cached != null) {
 					return cached;
 				}
-			} catch (Throwable _) {
+			} catch (Throwable ignored) {
 				// Instant fallback to standard Mixin transformation.
 			}
 		}
@@ -205,7 +205,7 @@ public final class WarpThreadMixinTransformer implements IMixinTransformer {
 		if (useBytecodeCache && transformed != null) {
 			try {
 				this.bytecodeCache.recordTransformed(name, basicClass, transformed);
-			} catch (Throwable _) {
+			} catch (Throwable ignored) {
 				// Never disrupt transformation on recording failure.
 			}
 		}

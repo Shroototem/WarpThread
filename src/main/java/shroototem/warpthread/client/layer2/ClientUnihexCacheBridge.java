@@ -251,7 +251,7 @@ public final class ClientUnihexCacheBridge {
 					} else {
 						failed[0] = true;
 					}
-				} catch (Throwable _) {
+				} catch (Throwable ignored) {
 					failed[0] = true;
 				}
 			});
@@ -259,7 +259,7 @@ public final class ClientUnihexCacheBridge {
 				return null;
 			}
 			return new UnihexCacheCodec.CachedUnihexTable(key, configHash, out);
-		} catch (Throwable _) {
+		} catch (Throwable ignored) {
 			return null;
 		}
 	}

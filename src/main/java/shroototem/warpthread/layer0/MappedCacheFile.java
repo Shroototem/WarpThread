@@ -1,9 +1,6 @@
 package shroototem.warpthread.layer0;
 
 import java.io.IOException;
-import java.lang.foreign.Arena;
-import java.lang.foreign.MemorySegment;
-import java.lang.foreign.ValueLayout;
 import java.nio.channels.FileChannel;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -14,16 +11,14 @@ import java.util.function.Function;
 public final class MappedCacheFile implements AutoCloseable {
 	private final Path path;
 	private final long byteSize;
-	private final Arena arena;
-	private final MemorySegment segment;
+	private final CacheBytes bytes;
 	private final ReentrantReadWriteLock lock = new ReentrantReadWriteLock();
 	private final AtomicBoolean closed = new AtomicBoolean(false);
 
-	private MappedCacheFile(Path path, long byteSize, Arena arena, MemorySegment segment) {
+	private MappedCacheFile(Path path, long byteSize, CacheBytes bytes) {
 		this.path = path;
 		this.byteSize = byteSize;
-		this.arena = arena;
-		this.segment = segment;
+		this.bytes = bytes;
 	}
 
 	public static MappedCacheFile openReadOnly(Path path) throws IOException {
@@ -33,21 +28,7 @@ public final class MappedCacheFile implements AutoCloseable {
 			if (size <= 0L) {
 				throw new IOException("Cannot map empty cache file: " + normalized);
 			}
-			Arena arena = Arena.ofShared();
-			try {
-				MemorySegment segment = channel.map(FileChannel.MapMode.READ_ONLY, 0L, size, arena);
-				return new MappedCacheFile(normalized, size, arena, segment);
-			} catch (Throwable t) {
-				try {
-					arena.close();
-				} catch (Throwable suppressed) {
-					t.addSuppressed(suppressed);
-				}
-				if (t instanceof IOException io) {
-					throw io;
-				}
-				throw new IOException("Failed to map cache file: " + normalized, t);
-			}
+			return new MappedCacheFile(normalized, size, CacheBytes.map(channel, size));
 		}
 	}
 
@@ -60,7 +41,7 @@ public final class MappedCacheFile implements AutoCloseable {
 	}
 
 	public boolean isOpen() {
-		return !this.closed.get() && this.arena.scope().isAlive();
+		return !this.closed.get();
 	}
 
 	public byte[] copyBytes(long offset, int length) {
@@ -74,7 +55,7 @@ public final class MappedCacheFile implements AutoCloseable {
 			ensureOpen();
 			byte[] out = new byte[length];
 			if (length > 0) {
-				MemorySegment.copy(this.segment, ValueLayout.JAVA_BYTE, offset, out, 0, length);
+				this.bytes.copy(offset, out, 0, length);
 			}
 			return out;
 		} finally {
@@ -82,18 +63,18 @@ public final class MappedCacheFile implements AutoCloseable {
 		}
 	}
 
-	public <T> T withSegment(Function<MemorySegment, T> reader) {
+	public <T> T withBytes(Function<CacheBytes, T> reader) {
 		this.lock.readLock().lock();
 		try {
 			ensureOpen();
-			return reader.apply(this.segment);
+			return reader.apply(this.bytes);
 		} finally {
 			this.lock.readLock().unlock();
 		}
 	}
 
 	private void ensureOpen() {
-		if (this.closed.get() || !this.arena.scope().isAlive()) {
+		if (this.closed.get()) {
 			throw new IllegalStateException("Mapped cache file is already closed: " + this.path);
 		}
 	}
@@ -103,9 +84,7 @@ public final class MappedCacheFile implements AutoCloseable {
 		this.lock.writeLock().lock();
 		try {
 			if (this.closed.compareAndSet(false, true)) {
-				if (this.arena.scope().isAlive()) {
-					this.arena.close();
-				}
+				this.bytes.close();
 			}
 		} finally {
 			this.lock.writeLock().unlock();

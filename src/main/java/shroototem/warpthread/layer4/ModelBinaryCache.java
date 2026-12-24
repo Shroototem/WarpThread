@@ -2,8 +2,6 @@ package shroototem.warpthread.layer4;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.lang.foreign.MemorySegment;
-import java.lang.foreign.ValueLayout;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -34,10 +32,6 @@ public final class ModelBinaryCache implements AutoCloseable {
 	private static final int INDEX_RECORD_SIZE = 20;
 	private static final long FLUSH_DEBOUNCE_MS = 2_000L;
 
-	private static final ValueLayout.OfByte BYTE_LAYOUT = ValueLayout.JAVA_BYTE;
-	private static final ValueLayout.OfInt INT_LE = ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
-	private static final ValueLayout.OfLong LONG_LE = ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
-	private static final ValueLayout.OfFloat FLOAT_LE = ValueLayout.JAVA_FLOAT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
 	private final ArenaCacheManager cacheManager;
 	private final ModpackFingerprint fingerprint;
@@ -77,7 +71,7 @@ public final class ModelBinaryCache implements AutoCloseable {
 		}
 		try {
 			MappedCacheFile mapped = this.cacheManager.openMapped(ArenaCacheManager.MODEL_CACHE_FILE);
-			Map<String, IndexEntry> parsed = mapped.withSegment(seg -> {
+			Map<String, IndexEntry> parsed = mapped.withBytes(seg -> {
 				try {
 					BinaryHeader header = BinaryHeader.readFrom(seg);
 					header.validate(
@@ -91,9 +85,9 @@ public final class ModelBinaryCache implements AutoCloseable {
 					if (header.payloadSize() < INDEX_HEADER_SIZE) {
 						return null;
 					}
-					int count = seg.get(INT_LE, payloadBase);
-					int poolRelOffset = seg.get(INT_LE, payloadBase + 4L);
-					int poolSize = seg.get(INT_LE, payloadBase + 8L);
+					int count = seg.getInt(payloadBase);
+					int poolRelOffset = seg.getInt(payloadBase + 4L);
+					int poolSize = seg.getInt(payloadBase + 8L);
 					if (count < 0 || count > MAX_CACHED_MODELS || poolRelOffset < 0 || poolSize < 0) {
 						return null;
 					}
@@ -107,23 +101,23 @@ public final class ModelBinaryCache implements AutoCloseable {
 					Map<String, IndexEntry> map = new HashMap<>(Math.max(16, count * 2));
 					for (int i = 0; i < count; i++) {
 						long rowOff = payloadBase + INDEX_HEADER_SIZE + (long) i * INDEX_RECORD_SIZE;
-						int keyOff = seg.get(INT_LE, rowOff);
-						int keyLen = seg.get(INT_LE, rowOff + 4L);
-						int uncompLen = seg.get(INT_LE, rowOff + 8L);
-						int compLen = seg.get(INT_LE, rowOff + 12L);
-						long dataOff = Integer.toUnsignedLong(seg.get(INT_LE, rowOff + 16L));
+						int keyOff = seg.getInt(rowOff);
+						int keyLen = seg.getInt(rowOff + 4L);
+						int uncompLen = seg.getInt(rowOff + 8L);
+						int compLen = seg.getInt(rowOff + 12L);
+						long dataOff = Integer.toUnsignedLong(seg.getInt(rowOff + 16L));
 						if (keyOff < 0 || keyLen < 0 || keyOff > poolSize - keyLen
 							|| uncompLen <= 0 || compLen < 0
 							|| dataOff < dataBlobBase || dataOff + compLen > dataBlobMax) {
 							return null;
 						}
 						byte[] keyBytes = new byte[keyLen];
-						MemorySegment.copy(seg, BYTE_LAYOUT, payloadBase + poolRelOffset + keyOff, keyBytes, 0, keyLen);
+						seg.copy(payloadBase + poolRelOffset + keyOff, keyBytes, 0, keyLen);
 						String stateKey = new String(keyBytes, StandardCharsets.UTF_8);
 						map.put(stateKey, new IndexEntry(uncompLen, compLen, payloadBase + dataOff));
 					}
 					return map;
-				} catch (IOException _) {
+				} catch (IOException ignored) {
 					return null;
 				}
 			});
@@ -134,7 +128,7 @@ public final class ModelBinaryCache implements AutoCloseable {
 			this.mappedFile = mapped;
 			this.indexMap = parsed;
 			return true;
-		} catch (IOException _) {
+		} catch (IOException ignored) {
 			this.cacheManager.closeMapping(ArenaCacheManager.MODEL_CACHE_FILE);
 			return false;
 		}
@@ -160,7 +154,7 @@ public final class ModelBinaryCache implements AutoCloseable {
 			ModelCacheData.CachedSimpleModelData model = decodeModel(stateKey, raw);
 			this.binaryCacheHits.increment();
 			return Optional.of(model);
-		} catch (IOException | RuntimeException _) {
+		} catch (IOException | RuntimeException ignored) {
 			return Optional.empty();
 		}
 	}
@@ -216,7 +210,7 @@ public final class ModelBinaryCache implements AutoCloseable {
 						try {
 							byte[] comp = existing.copyBytes(r.absoluteDataOffset(), r.compressedLength());
 							merged.put(entry.getKey(), new EncodedBlob(r.uncompressedLength(), comp));
-						} catch (RuntimeException _) {
+						} catch (RuntimeException ignored) {
 							// Skip unreadable entry.
 						}
 					}
@@ -320,7 +314,7 @@ public final class ModelBinaryCache implements AutoCloseable {
 			}
 			try {
 				this.scheduledFlush = this.writerExecutor.schedule(this::flushNow, FLUSH_DEBOUNCE_MS, TimeUnit.MILLISECONDS);
-			} catch (Throwable _) {
+			} catch (Throwable ignored) {
 				// Executor already shut down.
 			}
 		}

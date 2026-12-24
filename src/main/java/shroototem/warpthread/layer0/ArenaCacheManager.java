@@ -92,7 +92,7 @@ public final class ArenaCacheManager implements AutoCloseable {
 			closeMapping(fileName);
 			try {
 				Files.deleteIfExists(resolve(fileName));
-			} catch (IOException _) {
+			} catch (IOException ignored) {
 				// Best-effort deletion; next write/rebuild will replace or ignore.
 			}
 		}
@@ -152,7 +152,7 @@ public final class ArenaCacheManager implements AutoCloseable {
 					deleteQuietly(entry);
 				}
 			}
-		} catch (IOException _) {
+		} catch (IOException ignored) {
 			// Best-effort sweep.
 		}
 	}
@@ -160,7 +160,7 @@ public final class ArenaCacheManager implements AutoCloseable {
 	private static void deleteQuietly(Path path) {
 		try {
 			Files.deleteIfExists(path);
-		} catch (IOException _) {
+		} catch (IOException ignored) {
 			// Best-effort deletion.
 		}
 	}
@@ -187,12 +187,12 @@ public final class ArenaCacheManager implements AutoCloseable {
 				if (Files.isRegularFile(entry) && !kept.contains(entry.getFileName().toString())) {
 					try {
 						Files.deleteIfExists(entry);
-					} catch (IOException _) {
+					} catch (IOException ignored) {
 						// Best-effort cleanup of stale cache artifacts.
 					}
 				}
 			}
-		} catch (IOException _) {
+		} catch (IOException ignored) {
 			// Best-effort cache directory sweep.
 		}
 	}

@@ -24,6 +24,7 @@ import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.IoSupplier;
 import org.slf4j.Logger;
 import shroototem.warpthread.layer0.ArenaCacheManager;
+import shroototem.warpthread.layer0.Clamp;
 import shroototem.warpthread.layer0.LayerId;
 import shroototem.warpthread.layer0.LayerState;
 import shroototem.warpthread.layer0.MappedCacheFile;
@@ -125,7 +126,7 @@ public final class VfsService implements AutoCloseable {
 				if (attrs.size() != rec.fileSize() || attrs.lastModifiedTime().toMillis() != rec.lastModifiedMillis()) {
 					invalidateArchive(id, rec.archivePath());
 				}
-			} catch (IOException _) {
+			} catch (IOException ignored) {
 				invalidateArchive(id, rec.archivePath());
 			}
 		}
@@ -150,7 +151,7 @@ public final class VfsService implements AutoCloseable {
 		}
 		Set<String> valid = null;
 		for (String ns : raw) {
-			if (Identifier.isValidNamespace(ns)) {
+			if (Ids.isNamespace(ns)) {
 				if (valid == null) {
 					valid = new HashSet<>(raw.size());
 				}
@@ -281,7 +282,7 @@ public final class VfsService implements AutoCloseable {
 
 	/** Builds the large listings of an earlier start in the background. */
 	public void prepareListings(Path file) {
-		this.listings.prepare(ListingCache.read(file), Math.clamp(Runtime.getRuntime().availableProcessors() / 4, 1, 4));
+		this.listings.prepare(ListingCache.read(file), Clamp.of(Runtime.getRuntime().availableProcessors() / 4, 1, 4));
 	}
 
 	/** Frees the listings and remembers which ones were needed. */
@@ -298,7 +299,7 @@ public final class VfsService implements AutoCloseable {
 				InputStream hotStream = this.hotAssetBlob.openStream(entry.hotBlobOffset(), entry.hotBlobLength());
 				this.hotAssetHits.increment();
 				return hotStream;
-			} catch (IllegalStateException _) {
+			} catch (IllegalStateException ignored) {
 				// Hot blob was closed concurrently during invalidation/shutdown; fall through to channel read.
 			}
 		}

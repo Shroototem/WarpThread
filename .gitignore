@@ -42,3 +42,36 @@ hs_err_*.log
 replay_*.log
 *.hprof
 *.jfr
+
+# work in progress: test tools, results and test copies of the game
+
+work/
+
+# table of all versions, made by the test tools
+
+startup-times.html
+
+# leftovers of game starts
+
+crash-reports/
+.cache/
+*.log
+*.log.gz
+
+# finished files and archives
+
+/*.jar
+/*.zip
+
+# personal settings, keys and backups
+
+.claude/
+CLAUDE.local.md
+local.properties
+.env
+.env.*
+*.bak
+*.orig
+*.rej
+*.swp
+*~

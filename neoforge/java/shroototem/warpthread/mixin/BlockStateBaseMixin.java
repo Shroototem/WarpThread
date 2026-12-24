@@ -32,7 +32,7 @@ public abstract class BlockStateBaseMixin {
 
 	@Unique
 	private void warpthread$ensureCacheInitialized() {
-		if (this.warpthread$cacheState == 2) {
+		if (this.warpthread$cacheState == 2 || !LazyBlockStateStats.isOurs()) {
 			return;
 		}
 		Thread current = Thread.currentThread();
@@ -67,11 +67,13 @@ public abstract class BlockStateBaseMixin {
 	@Inject(
 		method = {
 			"isSolid()Z",
+			//? if >=1.21.2 {
 			"propagatesSkylightDown()Z",
 			"getLightDampening()I",
 			"getOcclusionShape()Lnet/minecraft/world/phys/shapes/VoxelShape;",
-			"hasLargeCollisionShape()Z",
 			"isSolidRender()Z",
+			//?}
+			"hasLargeCollisionShape()Z",
 			"getFluidState()Lnet/minecraft/world/level/material/FluidState;",
 			"isRandomlyTicking()Z"
 		},
@@ -81,6 +83,7 @@ public abstract class BlockStateBaseMixin {
 		warpthread$ensureCacheInitialized();
 	}
 
+	//? if >=1.21.2 {
 	@Inject(
 		method = "getFaceOcclusionShape(Lnet/minecraft/core/Direction;)Lnet/minecraft/world/phys/shapes/VoxelShape;",
 		at = @At("HEAD")
@@ -88,9 +91,24 @@ public abstract class BlockStateBaseMixin {
 	private void warpthread$guardFaceOcclusionShape(Direction direction, CallbackInfoReturnable<?> cir) {
 		warpthread$ensureCacheInitialized();
 	}
+	//?} else {
+	/*@Inject(
+		method = "getFaceOcclusionShape(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/Direction;)Lnet/minecraft/world/phys/shapes/VoxelShape;",
+		at = @At("HEAD")
+	)
+	private void warpthread$guardFaceOcclusionShape(BlockGetter level, BlockPos pos, Direction direction, CallbackInfoReturnable<?> cir) {
+		warpthread$ensureCacheInitialized();
+	}
+	*///?}
 
 	@Inject(
 		method = {
+			//? if <1.21.2 {
+			/*"propagatesSkylightDown(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)Z",
+			"getLightBlock(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)I",
+			"getOcclusionShape(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/phys/shapes/VoxelShape;",
+			"isSolidRender(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)Z",
+			*///?}
 			"getCollisionShape(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)Lnet/minecraft/world/phys/shapes/VoxelShape;",
 			"isCollisionShapeFullBlock(Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)Z"
 		},

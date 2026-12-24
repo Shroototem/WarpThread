@@ -15,6 +15,7 @@ import java.util.function.Predicate;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.FallbackResourceManager;
 import net.minecraft.server.packs.resources.Resource;
+import shroototem.warpthread.layer0.Clamp;
 
 /**
  * Lists the namespaces of one directory side by side. The game goes through them one after the other, which
@@ -24,7 +25,7 @@ import net.minecraft.server.packs.resources.Resource;
 public final class NamespaceListing {
 	private static final int MIN_NAMESPACES = 32;
 	private static final int MIN_CPUS = 8;
-	private static final int HELPERS = Math.clamp(Runtime.getRuntime().availableProcessors() / 4, 1, 6);
+	private static final int HELPERS = Clamp.of(Runtime.getRuntime().availableProcessors() / 4, 1, 6);
 	private static final AtomicInteger THREAD_NUMBER = new AtomicInteger();
 	private static final ThreadPoolExecutor POOL = createPool();
 	private static final ThreadLocal<Predicate<Identifier>> SHAREABLE = new ThreadLocal<>();
@@ -74,7 +75,7 @@ public final class NamespaceListing {
 			for (int i = cursor.getAndIncrement(); i < count; i = cursor.getAndIncrement()) {
 				try {
 					found.set(i, managers.get(i).listResources(directory, filter));
-				} catch (RuntimeException | LinkageError _) {
+				} catch (RuntimeException | LinkageError ignored) {
 					// Listed again by the game.
 				} finally {
 					remaining.countDown();
@@ -85,13 +86,13 @@ public final class NamespaceListing {
 			for (int i = 0; i < HELPERS; i++) {
 				POOL.execute(work);
 			}
-		} catch (RejectedExecutionException _) {
+		} catch (RejectedExecutionException ignored) {
 			// The caller does the work.
 		}
 		work.run();
 		try {
 			remaining.await();
-		} catch (InterruptedException _) {
+		} catch (InterruptedException ignored) {
 			Thread.currentThread().interrupt();
 			return null;
 		}

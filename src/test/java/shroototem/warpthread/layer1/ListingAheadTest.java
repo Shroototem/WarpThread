@@ -54,7 +54,7 @@ class ListingAheadTest {
 				throw new IllegalStateException();
 			}
 			Map<Identifier, Resource> result = new TreeMap<>();
-			result.put(Identifier.fromNamespaceAndPath("a", directory + "/x.png"), null);
+			result.put(Ids.of("a", directory + "/x.png"), null);
 			return result;
 		}
 
@@ -76,7 +76,8 @@ class ListingAheadTest {
 
 	@Test
 	void givesEveryUseItsOwnListingOnce() {
-		try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+		ExecutorService pool = Executors.newFixedThreadPool(2);
+		try {
 			ListingAhead.begin(this.manager, List.of(BLOCK, ITEM, BLOCK), pool);
 			Map<Identifier, Resource> first = ListingAhead.take(this.manager, BLOCK);
 			first.clear();
@@ -86,13 +87,15 @@ class ListingAheadTest {
 			assertNull(ListingAhead.take(this.manager, BLOCK));
 			assertNotNull(ListingAhead.take(this.manager, ITEM));
 			assertEquals(3, this.listed.get());
+		} finally {
+			pool.shutdown();
 		}
 	}
 
 	@Test
 	void worksWithoutHelpersAndLeavesErrorsToTheGame() {
 		FileToIdConverter broken = new FileToIdConverter("textures/broken", ".png");
-		ListingAhead.begin(this.manager, List.of(BLOCK, broken), _ -> { });
+		ListingAhead.begin(this.manager, List.of(BLOCK, broken), ignored -> { });
 		assertNotNull(ListingAhead.take(this.manager, BLOCK));
 		assertNull(ListingAhead.take(this.manager, broken));
 		assertNull(ListingAhead.take(this.manager, ITEM));
@@ -100,7 +103,7 @@ class ListingAheadTest {
 
 	@Test
 	void onlyForTheSameManagerAndUntilTheEnd() {
-		ListingAhead.begin(this.manager, List.of(BLOCK, ITEM), _ -> { });
+		ListingAhead.begin(this.manager, List.of(BLOCK, ITEM), ignored -> { });
 		assertNull(ListingAhead.take(ResourceManager.Empty.INSTANCE, BLOCK));
 		ListingAhead.end();
 		assertNull(ListingAhead.take(this.manager, BLOCK));

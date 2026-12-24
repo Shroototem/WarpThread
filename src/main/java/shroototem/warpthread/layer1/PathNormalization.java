@@ -81,7 +81,7 @@ public final class PathNormalization {
 			String decodedSub = subPart.isEmpty() ? "" : URI.create("file:///" + subPart).getPath();
 			String normalizedSub = decodedSub.isEmpty() ? "" : normalizePrefix(decodedSub);
 			return Optional.of(new ResolvedZipLocation(archivePath, normalizedSub));
-		} catch (Exception _) {
+		} catch (Exception ignored) {
 			return Optional.empty();
 		}
 	}

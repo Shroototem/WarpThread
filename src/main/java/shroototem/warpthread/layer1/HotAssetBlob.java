@@ -35,7 +35,7 @@ public final class HotAssetBlob implements AutoCloseable {
 
 	public static HotAssetBlob open(MappedCacheFile mappedFile, ModpackFingerprint expectedFingerprint) throws IOException {
 		long fileSize = mappedFile.byteSize();
-		BinaryHeader header = mappedFile.withSegment(segment -> {
+		BinaryHeader header = mappedFile.withBytes(segment -> {
 			try {
 				BinaryHeader h = BinaryHeader.readFrom(segment);
 				h.validate(

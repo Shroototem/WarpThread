@@ -1,42 +1,22 @@
 package shroototem.warpthread.layer0;
 
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.slf4j.Logger;
 
 public final class StartupProfiler {
-	public record ReloadListenerTiming(String name, double prepareMs, double applyMs, double totalMs) {
-	}
-
-	public record InitPhaseTiming(String name, double millis) {
-	}
-
-	private static final int MAX_LISTENER_RECORDS = 256;
-	private static final int MAX_INIT_PHASE_RECORDS = 256;
-	private static final int TOP_SLOWEST_LISTENERS = 12;
-	private static final int TOP_SLOWEST_INIT_PHASES = 20;
-
 	private final ConcurrentHashMap<StartupPhase, PhaseRecord> records = new ConcurrentHashMap<>();
 	private final ConcurrentHashMap<StartupPhase, Double> directMillis = new ConcurrentHashMap<>();
-	private final ConcurrentLinkedQueue<ReloadListenerTiming> reloadListeners = new ConcurrentLinkedQueue<>();
-	private final ConcurrentLinkedQueue<InitPhaseTiming> initPhases = new ConcurrentLinkedQueue<>();
-	private final AtomicInteger listenerCount = new AtomicInteger(0);
-	private final AtomicInteger initPhaseCount = new AtomicInteger(0);
 	private final AtomicBoolean summaryLogged = new AtomicBoolean(false);
 
 	public void beginPhase(StartupPhase phase) {
-		PhaseRecord record = this.records.computeIfAbsent(phase, _ -> new PhaseRecord());
+		PhaseRecord record = this.records.computeIfAbsent(phase, ignored -> new PhaseRecord());
 		record.begin(System.nanoTime(), false);
 	}
 
 	public void beginPhaseOnce(StartupPhase phase) {
-		PhaseRecord record = this.records.computeIfAbsent(phase, _ -> new PhaseRecord());
+		PhaseRecord record = this.records.computeIfAbsent(phase, ignored -> new PhaseRecord());
 		record.begin(System.nanoTime(), true);
 	}
 
@@ -58,58 +38,6 @@ public final class StartupProfiler {
 		if (phase != null && Double.isFinite(millis) && millis >= 0.0) {
 			this.directMillis.put(phase, millis);
 		}
-	}
-
-	public void recordReloadListener(String name, double prepareMs, double applyMs, double totalMs) {
-		if (this.listenerCount.incrementAndGet() > MAX_LISTENER_RECORDS) {
-			return;
-		}
-		String safeName = (name == null || name.isBlank()) ? "unknown" : name;
-		this.reloadListeners.add(new ReloadListenerTiming(
-			safeName,
-			Math.max(0.0, prepareMs),
-			Math.max(0.0, applyMs),
-			Math.max(0.0, totalMs)
-		));
-	}
-
-	public void recordInitPhase(String name, double millis) {
-		if (!Double.isFinite(millis) || millis < 0.0) {
-			return;
-		}
-		if (this.initPhaseCount.incrementAndGet() > MAX_INIT_PHASE_RECORDS) {
-			return;
-		}
-		String safeName = (name == null || name.isBlank()) ? "unknown" : name;
-		this.initPhases.add(new InitPhaseTiming(safeName, millis));
-	}
-
-	public List<InitPhaseTiming> topInitPhases(int limit) {
-		List<InitPhaseTiming> copy = new ArrayList<>();
-		for (InitPhaseTiming t : this.initPhases) {
-			if (t.millis() >= 50.0) {
-				copy.add(t);
-			}
-		}
-		copy.sort((a, b) -> Double.compare(b.millis(), a.millis()));
-		if (copy.size() > limit) {
-			return copy.subList(0, limit);
-		}
-		return copy;
-	}
-
-	public List<ReloadListenerTiming> topReloadListeners(int limit) {
-		List<ReloadListenerTiming> copy = new ArrayList<>(this.reloadListeners);
-		copy.sort((a, b) -> {
-			double workA = a.prepareMs() + a.applyMs();
-			double workB = b.prepareMs() + b.applyMs();
-			int cmp = Double.compare(workB, workA);
-			return cmp != 0 ? cmp : Double.compare(b.totalMs(), a.totalMs());
-		});
-		if (copy.size() > limit) {
-			return copy.subList(0, limit);
-		}
-		return copy;
 	}
 
 	public double getDurationMillis(StartupPhase phase) {
@@ -156,61 +84,12 @@ public final class StartupProfiler {
 					isCompleted(phase) ? "" : " (in progress)"));
 			}
 		}
-		List<InitPhaseTiming> slowestInit = topInitPhases(TOP_SLOWEST_INIT_PHASES);
-		if (!slowestInit.isEmpty()) {
-			sb.append("--------------------------------------------------------------------------------\n");
-			sb.append("  Top Slowest Mod/Registry Init Phases:\n");
-			for (InitPhaseTiming t : slowestInit) {
-				sb.append(String.format(
-					Locale.ROOT,
-					"    %-42s : %7.1f ms%n",
-					shortenInitName(t.name()), t.millis()
-				));
-			}
-		}
-		List<ReloadListenerTiming> slowest = topReloadListeners(TOP_SLOWEST_LISTENERS);
-		if (!slowest.isEmpty()) {
-			sb.append("--------------------------------------------------------------------------------\n");
-			sb.append("  Top Slowest Reload Listeners (by active work):\n");
-			for (ReloadListenerTiming t : slowest) {
-				String shortName = shortenListenerName(t.name());
-				double workMs = t.prepareMs() + t.applyMs();
-				double waitMs = Math.max(0.0, t.totalMs() - workMs);
-				sb.append(String.format(
-					Locale.ROOT,
-					"    %-34s : work %6.1f ms (prep %6.1f, apply %5.1f | wait %6.1f)%n",
-					shortName, workMs, t.prepareMs(), t.applyMs(), waitMs
-				));
-			}
-		}
 		if (extraStats != null && !extraStats.isBlank()) {
 			sb.append("--------------------------------------------------------------------------------\n");
 			sb.append("  ").append(extraStats).append('\n');
 		}
 		sb.append("================================================================================");
 		return sb.toString();
-	}
-
-	private static String shortenInitName(String name) {
-		if (name.length() <= 42) {
-			return name;
-		}
-		return name.substring(0, 39) + "...";
-	}
-
-	private static String shortenListenerName(String name) {
-		if (name.length() <= 34) {
-			return name;
-		}
-		int lastDot = name.lastIndexOf('.');
-		if (lastDot >= 0 && lastDot + 1 < name.length()) {
-			String simple = name.substring(lastDot + 1);
-			if (simple.length() <= 34) {
-				return simple;
-			}
-			return simple.substring(0, 31) + "...";
-		}
-		return name.substring(0, 31) + "...";
 	}
 
 	public void logSummary(Logger logger, String extraStats) {

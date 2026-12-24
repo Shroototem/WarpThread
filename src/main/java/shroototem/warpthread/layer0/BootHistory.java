@@ -79,7 +79,7 @@ public final class BootHistory {
 						}
 					}
 				}
-			} catch (IOException _) {
+			} catch (IOException ignored) {
 				// Start fresh if unreadable.
 				launchCount = 0;
 				coldBootMs = -1.0;
@@ -116,7 +116,7 @@ public final class BootHistory {
 		);
 		try {
 			AtomicFileIO.writeBytesAtomically(file, serialized.getBytes(StandardCharsets.UTF_8));
-		} catch (IOException _) {
+		} catch (IOException ignored) {
 			// Best-effort diagnostic history; never fail startup.
 		}
 
@@ -136,7 +136,7 @@ public final class BootHistory {
 	private static int parseIntSafe(String raw, int fallback) {
 		try {
 			return Integer.parseInt(raw);
-		} catch (NumberFormatException _) {
+		} catch (NumberFormatException ignored) {
 			return fallback;
 		}
 	}
@@ -145,7 +145,7 @@ public final class BootHistory {
 		try {
 			double v = Double.parseDouble(raw);
 			return Double.isFinite(v) ? v : fallback;
-		} catch (NumberFormatException _) {
+		} catch (NumberFormatException ignored) {
 			return fallback;
 		}
 	}

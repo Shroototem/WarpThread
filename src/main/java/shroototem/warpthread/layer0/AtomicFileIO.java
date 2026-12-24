@@ -40,13 +40,13 @@ public final class AtomicFileIO {
 				writer.write(channel);
 				try {
 					channel.force(false);
-				} catch (IOException _) {
+				} catch (IOException ignored) {
 					// Some virtual or pseudo-filesystems reject force(); safe to ignore after closing.
 				}
 			}
 			try {
 				Files.move(tempFile, normalizedTarget, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-			} catch (AtomicMoveNotSupportedException _) {
+			} catch (AtomicMoveNotSupportedException ignored) {
 				Files.move(tempFile, normalizedTarget, StandardCopyOption.REPLACE_EXISTING);
 			}
 			moved = true;
@@ -54,7 +54,7 @@ public final class AtomicFileIO {
 			if (!moved) {
 				try {
 					Files.deleteIfExists(tempFile);
-				} catch (IOException _) {
+				} catch (IOException ignored) {
 					// Best-effort cleanup of abandoned temp file.
 				}
 			}

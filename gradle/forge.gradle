@@ -1,0 +1,64 @@
+// What every Forge target has in common, no matter which plugin builds it.
+def packFormat = [
+	'1.18': 8, '1.18.1': 8, '1.18.2': 8, '1.19': 9, '1.19.1': 9, '1.19.2': 9, '1.19.3': 12, '1.19.4': 13, '1.20': 15, '1.20.1': 15,
+	'1.20.2': 18, '1.20.3': 22, '1.20.4': 22, '1.20.6': 32, '1.21': 34, '1.21.1': 34, '1.21.3': 42, '1.21.4': 46, '1.21.5': 55,
+	'1.21.6': 63, '1.21.7': 64, '1.21.8': 64
+][stonecutter.current.version]
+
+processResources {
+	def values = [
+		// Since 1.21.9 the game wants a range.
+		pack_formats           : packFormat ? "\"pack_format\": ${packFormat}".toString() : '"min_format": 84,\n\t\t"max_format": 999',
+		minecraft_version_range: minecraft_version_range,
+		loader_version_range   : loader_version_range,
+		mod_id                 : mod_id,
+		mod_name               : mod_name,
+		mod_license            : mod_license,
+		mod_version            : version,
+		mod_authors            : mod_authors,
+		mod_description        : "${mod_description} (Forge)."
+	]
+	inputs.properties values
+	filesMatching(['pack.mcmeta', 'META-INF/mods.toml']) {
+		expand values
+	}
+}
+
+// The files inside of the mod, in the form that Forge wants to have them listed.
+def bundled = []
+if (findProperty('bundle_mixinextras') == 'true') {
+	bundled << [group: 'io.github.llamalad7', artifact: 'mixinextras-forge', version: mixinextras_version]
+}
+if (early != null) {
+	bundled << [group: 'shroototem.warpthread', artifact: "${mod_id}-early".toString(), version: version.toString()]
+	project.dependencies {
+		delegate.bundled files(early)
+	}
+}
+def bundledList = groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson([jars: bundled.collect {
+	[
+		identifier  : [group: it.group, artifact: it.artifact],
+		version     : [range: "[${it.version},)".toString(), artifactVersion: it.version],
+		path        : "META-INF/jarjar/${it.artifact}-${it.version}.jar".toString(),
+		isObfuscated: false
+	]
+}]))
+def writeBundledList = tasks.register('writeBundledList') {
+	def output = layout.buildDirectory.file('generated/bundled/metadata.json')
+	inputs.property 'list', bundledList
+	outputs.file output
+	doLast {
+		output.get().asFile.text = bundledList
+	}
+}
+
+jar {
+	if (!bundled.empty) {
+		from([configurations.bundled, writeBundledList]) {
+			into 'META-INF/jarjar'
+		}
+	}
+	manifest {
+		attributes 'MixinConfigs': 'warpthread.mixins.json,warpthread.client.mixins.json'
+	}
+}

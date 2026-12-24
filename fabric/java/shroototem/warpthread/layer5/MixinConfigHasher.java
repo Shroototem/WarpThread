@@ -73,7 +73,7 @@ public final class MixinConfigHasher {
 							collectProcessorList(processor, "pendingConfigs", byName);
 						}
 					}
-				} catch (NoClassDefFoundError _) {
+				} catch (NoClassDefFoundError ignored) {
 					// Mixin runtime absent (e.g., unit tests).
 				} catch (Throwable t) {
 					LOGGER.warn("[WarpThread] Failed reading active MixinProcessor configs: {}", t.getMessage());
@@ -90,7 +90,7 @@ public final class MixinConfigHasher {
 					addConfig(byName, cfg);
 				}
 			}
-		} catch (NoClassDefFoundError _) {
+		} catch (NoClassDefFoundError ignored) {
 			// Mixin runtime absent (e.g., unit tests).
 		} catch (Throwable t) {
 			LOGGER.warn("[WarpThread] Failed collecting Mixin configs: {}", t.getMessage());
@@ -122,7 +122,7 @@ public final class MixinConfigHasher {
 		while (current != null && current != Object.class) {
 			try {
 				return current.getDeclaredField(name);
-			} catch (NoSuchFieldException _) {
+			} catch (NoSuchFieldException ignored) {
 				current = current.getSuperclass();
 			}
 		}
@@ -192,7 +192,7 @@ public final class MixinConfigHasher {
 				));
 			}
 			coprocessorsSafe = collectCoprocessorTargets(allTransformableTargets);
-		} catch (NoClassDefFoundError _) {
+		} catch (NoClassDefFoundError ignored) {
 			// Mixin runtime absent (e.g., unit tests).
 		} catch (Throwable t) {
 			LOGGER.warn("[WarpThread] Failed analyzing Mixin configs: {}", t.getMessage());
@@ -269,7 +269,7 @@ public final class MixinConfigHasher {
 				}
 			}
 			return sawAccessor && sawNestHost;
-		} catch (NoClassDefFoundError _) {
+		} catch (NoClassDefFoundError ignored) {
 			return false;
 		} catch (Throwable t) {
 			LOGGER.warn("[WarpThread] Failed inspecting Mixin coprocessor targets; disabling fast path: {}", t.getMessage());
@@ -408,7 +408,7 @@ public final class MixinConfigHasher {
 				}
 			}, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
 			return nonTrivial[0];
-		} catch (IOException | RuntimeException _) {
+		} catch (IOException | RuntimeException ignored) {
 			return true;
 		}
 	}

@@ -142,8 +142,8 @@ class VfsIndexTest {
 					true,
 					(id, supplier) -> strictListed.put(id, readUnchecked(supplier))
 				));
-				assertEquals(Set.of(Identifier.fromNamespaceAndPath("testmod", "models/block/demo.json")), strictListed.keySet());
-				assertEquals(jsonModel, new String(strictListed.get(Identifier.fromNamespaceAndPath("testmod", "models/block/demo.json")), StandardCharsets.UTF_8));
+				assertEquals(Set.of(Ids.of("testmod", "models/block/demo.json")), strictListed.keySet());
+				assertEquals(jsonModel, new String(strictListed.get(Ids.of("testmod", "models/block/demo.json")), StandardCharsets.UTF_8));
 
 				Map<Identifier, byte[]> allTestmod = new LinkedHashMap<>();
 				assertTrue(service.listResources(
@@ -220,7 +220,7 @@ class VfsIndexTest {
 					"models/block",
 					(id, supplier) -> listed.put(id, readUnchecked(supplier))
 				));
-				Identifier stoneId = Identifier.fromNamespaceAndPath("minecraft", "models/block/stone.json");
+				Identifier stoneId = Ids.of("minecraft", "models/block/stone.json");
 				assertEquals(Set.of(stoneId), listed.keySet());
 				assertEquals(blockModel, new String(listed.get(stoneId), StandardCharsets.UTF_8));
 			}

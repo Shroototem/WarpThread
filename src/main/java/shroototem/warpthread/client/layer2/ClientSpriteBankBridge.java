@@ -1,6 +1,7 @@
 package shroototem.warpthread.client.layer2;
 
 import com.mojang.blaze3d.platform.NativeImage;
+//? if >=26.1
 import com.mojang.blaze3d.platform.Transparency;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
@@ -17,6 +18,7 @@ import net.minecraft.client.resources.metadata.animation.FrameSize;
 import net.minecraft.client.resources.metadata.texture.TextureMetadataSection;
 import net.minecraft.resources.Identifier;
 import org.lwjgl.system.MemoryUtil;
+import shroototem.warpthread.layer0.GameLoader;
 import shroototem.warpthread.layer2.AtlasCacheData;
 import shroototem.warpthread.layer2.SpriteBankCache;
 
@@ -75,9 +77,11 @@ public final class ClientSpriteBankBridge {
 				new TextureMetadataSection(false, false, strategy, cached.alphaCutoffBias())
 			);
 
+			//? if >=26.1 {
 			ClientAtlasCacheBridge.setCachedTransparencyOverride(
 				Transparency.of(cached.hasTransparent(), cached.hasTranslucent())
 			);
+			//?}
 			SpriteContents contents;
 			try {
 				contents = new SpriteContents(
@@ -89,13 +93,14 @@ public final class ClientSpriteBankBridge {
 					texMeta
 				);
 			} finally {
+				//? if >=26.1
 				ClientAtlasCacheBridge.clearCachedTransparencyOverride();
 			}
 			// SpriteBankCache snapshots mip0 after readyForUpload()/solidify() already ran on Launch #1.
 			((WarpThreadSpriteContentsBridge) contents).warpthread$setAlreadySolidified(true);
 			return contents;
-		} catch (Throwable _) {
-			if (img != null && !img.isClosed()) {
+		} catch (Throwable ignored) {
+			if (img != null && img.getPointer() != 0L) {
 				img.close();
 			}
 			return null;
@@ -130,7 +135,7 @@ public final class ClientSpriteBankBridge {
 				continue;
 			}
 			NativeImage mip0 = mips[0];
-			if (mip0 == null || mip0.isClosed() || mip0.format() != NativeImage.Format.RGBA) {
+			if (mip0 == null || mip0.getPointer() == 0L || mip0.format() != NativeImage.Format.RGBA) {
 				continue;
 			}
 			eligible.add(new EligibleEntry(entry.getKey(), contents, bridge, mip0));
@@ -140,7 +145,7 @@ public final class ClientSpriteBankBridge {
 		}
 
 		var stream = eligible.size() >= 256 ? eligible.parallelStream() : eligible.stream();
-		List<SpriteBankCache.CachedBankSprite> sprites = stream.map(e -> {
+		List<SpriteBankCache.CachedBankSprite> sprites = stream.map(GameLoader.map(e -> {
 			NativeImage mip0 = e.mip0();
 			int w = mip0.getWidth();
 			int h = mip0.getHeight();
@@ -148,6 +153,7 @@ public final class ClientSpriteBankBridge {
 			byte[] copy = new byte[w * h * 4];
 			src.get(0, copy);
 			AtlasCacheData.CachedAnimationData anim = ClientAtlasCacheBridge.extractAnimation(e.contents());
+			//? if >=26.1
 			Transparency tr = e.contents().transparency();
 			return new SpriteBankCache.CachedBankSprite(
 				e.id().toString(),
@@ -155,14 +161,19 @@ public final class ClientSpriteBankBridge {
 				e.contents().height(),
 				w,
 				h,
+				//? if >=26.1 {
 				tr.hasTransparent(),
 				tr.hasTranslucent(),
+				//?} else {
+				/*false,
+				false,
+				*///?}
 				e.bridge().warpthread$getMipmapStrategy().ordinal(),
 				e.bridge().warpthread$getAlphaCutoffBias(),
 				anim,
 				copy
 			);
-		}).toList();
+		})).toList();
 
 		return new SpriteBankCache.BankData(atlasLocation.toString(), packListHash, sprites);
 	}

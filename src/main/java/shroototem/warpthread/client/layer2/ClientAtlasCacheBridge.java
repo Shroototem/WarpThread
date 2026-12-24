@@ -1,20 +1,17 @@
 package shroototem.warpthread.client.layer2;
 
 import com.mojang.blaze3d.platform.NativeImage;
+//? if >=26.1
 import com.mojang.blaze3d.platform.Transparency;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.MipmapStrategy;
 import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.client.renderer.texture.SpriteContents;
@@ -25,22 +22,23 @@ import net.minecraft.client.resources.metadata.animation.AnimationMetadataSectio
 import net.minecraft.client.resources.metadata.animation.FrameSize;
 import net.minecraft.client.resources.metadata.texture.TextureMetadataSection;
 import net.minecraft.resources.Identifier;
-import net.minecraft.server.packs.PackResources;
-import net.minecraft.server.packs.resources.ResourceManager;
 import org.lwjgl.system.MemoryUtil;
 import shroototem.warpthread.WarpThread;
 import shroototem.warpthread.client.mixin.AnimatedTextureAccessor;
 import shroototem.warpthread.client.mixin.FrameInfoAccessor;
 import shroototem.warpthread.client.mixin.TextureAtlasSpriteAccessor;
+import shroototem.warpthread.layer0.GameLoader;
 import shroototem.warpthread.layer2.AtlasCacheData;
 
 public final class ClientAtlasCacheBridge {
 	private static final Field ANIMATED_TEXTURE_FIELD = resolveAnimatedTextureField();
+	//? if >=26.1
 	private static final ThreadLocal<Transparency> CACHED_TRANSPARENCY = new ThreadLocal<>();
 
 	private ClientAtlasCacheBridge() {
 	}
 
+	//? if >=26.1 {
 	public static Transparency getCachedTransparencyOverride() {
 		return CACHED_TRANSPARENCY.get();
 	}
@@ -52,43 +50,21 @@ public final class ClientAtlasCacheBridge {
 	static void clearCachedTransparencyOverride() {
 		CACHED_TRANSPARENCY.remove();
 	}
+	//?}
 
 	private static Field resolveAnimatedTextureField() {
 		try {
-			Field field = SpriteContents.class.getDeclaredField("animatedTexture");
-			field.setAccessible(true);
-			return field;
-		} catch (Throwable t) {
-			WarpThread.LOGGER.warn("[WarpThread] Failed to resolve SpriteContents.animatedTexture: {}", t.toString());
-			return null;
-		}
-	}
-
-	public static long computePackListHash(ResourceManager resourceManager) {
-		try {
-			MessageDigest md = MessageDigest.getInstance("SHA-256");
-			List<PackResources> packs = resourceManager.listPacks().toList();
-			for (PackResources pack : packs) {
-				byte[] idBytes = pack.packId().getBytes(StandardCharsets.UTF_8);
-				md.update(idBytes);
-				md.update((byte) 0);
-			}
-			try {
-				Minecraft mc = Minecraft.getInstance();
-				if (mc != null && mc.options != null) {
-					int filtering = mc.options.textureFiltering().get().ordinal();
-					int anisotropy = mc.options.maxAnisotropyBit().get();
-					ByteBuffer optBuf = ByteBuffer.allocate(8);
-					optBuf.putInt(filtering);
-					optBuf.putInt(anisotropy);
-					md.update(optBuf.array());
+			// By its type, because its name depends on the mod loader.
+			for (Field field : SpriteContents.class.getDeclaredFields()) {
+				if (AnimatedTextureAccessor.class.isAssignableFrom(field.getType())) {
+					field.setAccessible(true);
+					return field;
 				}
-			} catch (Throwable _) {
-				// Ignore in headless/test contexts where Minecraft options are unavailable.
 			}
-			return ByteBuffer.wrap(md.digest()).getLong();
-		} catch (NoSuchAlgorithmException e) {
-			throw new IllegalStateException("SHA-256 unavailable", e);
+			return null;
+		} catch (Throwable t) {
+			WarpThread.LOGGER.warn("[WarpThread] Failed to find the animations of sprites: {}", t.toString());
+			return null;
 		}
 	}
 
@@ -135,7 +111,7 @@ public final class ClientAtlasCacheBridge {
 			}
 			for (int level = 0; level < mips.length; level++) {
 				NativeImage img = mips[level];
-				if (img == null || img.isClosed() || img.format() != NativeImage.Format.RGBA) {
+				if (img == null || img.getPointer() == 0L || img.format() != NativeImage.Format.RGBA) {
 					WarpThread.LOGGER.info("[WarpThread] Skipping atlas cache for {} (sprite {} level {} invalid/closed/non-RGBA).",
 						atlasLocation, entry.getKey(), level);
 					return null;
@@ -160,6 +136,7 @@ public final class ClientAtlasCacheBridge {
 			}
 
 			AtlasCacheData.CachedAnimationData animData = extractAnimation(contents);
+			//? if >=26.1
 			Transparency transparency = contents.transparency();
 			int padding = ((TextureAtlasSpriteAccessor) sprite).warpthread$getPadding();
 			cachedSprites.add(new AtlasCacheData.CachedSpriteData(
@@ -171,8 +148,13 @@ public final class ClientAtlasCacheBridge {
 				contents.height(),
 				mips[0].getWidth(),
 				mips[0].getHeight(),
+				//? if >=26.1 {
 				transparency.hasTransparent(),
 				transparency.hasTranslucent(),
+				//?} else {
+				/*false,
+				false,
+				*///?}
 				bridge.warpthread$getMipmapStrategy().ordinal(),
 				bridge.warpthread$getAlphaCutoffBias(),
 				animData,
@@ -200,7 +182,7 @@ public final class ClientAtlasCacheBridge {
 		MipmapStrategy[] strategies = MipmapStrategy.values();
 
 		try {
-			cached.sprites().parallelStream().forEach(spriteData -> {
+			cached.sprites().parallelStream().forEach(GameLoader.each(spriteData -> {
 				Identifier spriteId = Identifier.parse(spriteData.spriteId());
 				byte[][] mipRgba = spriteData.mipLevelRgba();
 				int mipCount = mipRgba.length;
@@ -246,6 +228,7 @@ public final class ClientAtlasCacheBridge {
 					);
 
 					// mipImages[0] is passed as originalImage so SpriteContents.close() frees each NativeImage exactly once.
+					//? if >=26.1
 					CACHED_TRANSPARENCY.set(Transparency.of(spriteData.hasTransparent(), spriteData.hasTranslucent()));
 					SpriteContents contents;
 					try {
@@ -258,6 +241,7 @@ public final class ClientAtlasCacheBridge {
 							texMeta
 						);
 					} finally {
+						//? if >=26.1
 						CACHED_TRANSPARENCY.remove();
 					}
 					((WarpThreadSpriteContentsBridge) contents).warpthread$setByMipLevel(mipImages);
@@ -273,13 +257,13 @@ public final class ClientAtlasCacheBridge {
 					regions.put(spriteId, sprite);
 				} catch (Throwable t) {
 					for (int i = 0; i < allocated; i++) {
-						if (mipImages[i] != null && !mipImages[i].isClosed()) {
+						if (mipImages[i] != null && mipImages[i].getPointer() != 0L) {
 							mipImages[i].close();
 						}
 					}
 					throw t;
 				}
-			});
+			}));
 		} catch (RuntimeException e) {
 			closeAllSprites(regions);
 			throw new IOException("Failed to reconstruct cached atlas " + atlasLocation + ": " + e.getMessage(), e);
@@ -306,7 +290,7 @@ public final class ClientAtlasCacheBridge {
 		}
 		try {
 			return ANIMATED_TEXTURE_FIELD.get(contents);
-		} catch (Throwable _) {
+		} catch (Throwable ignored) {
 			return null;
 		}
 	}
@@ -333,7 +317,7 @@ public final class ClientAtlasCacheBridge {
 				indices,
 				times
 			);
-		} catch (Throwable _) {
+		} catch (Throwable ignored) {
 			return null;
 		}
 	}
@@ -342,7 +326,7 @@ public final class ClientAtlasCacheBridge {
 		for (TextureAtlasSprite sprite : regions.values()) {
 			try {
 				sprite.close();
-			} catch (Throwable _) {
+			} catch (Throwable ignored) {
 				// Best-effort cleanup of native STB buffers.
 			}
 		}

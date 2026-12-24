@@ -6,13 +6,33 @@ plugins {
 apply from: rootProject.file('gradle/shared.gradle')
 
 neoForge {
-	version = neo_version
+	enable {
+		version = neo_version
+		// Building only needs the finished game file, not its source.
+		disableRecompilation = true
+	}
 	accessTransformers.files.setFrom rootProject.file('neoforge/resources/META-INF/accesstransformer.cfg')
 
 	mods {
 		"${mod_id}" {
 			sourceSet(sourceSets.main)
 		}
+	}
+}
+
+// Older NeoForge comes with an older MixinExtras, so the mod brings a newer one along there.
+if (findProperty('bundle_mixinextras') == 'true') {
+	dependencies {
+		implementation "io.github.llamalad7:mixinextras-neoforge:${mixinextras_version}"
+		jarJar("io.github.llamalad7:mixinextras-neoforge:${mixinextras_version}") {
+			transitive = false
+		}
+	}
+}
+
+if (early != null) {
+	dependencies {
+		jarJar files(early)
 	}
 }
 

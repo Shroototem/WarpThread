@@ -82,7 +82,7 @@ public abstract class VanillaPackResourcesMixin {
 		if (decomposedResult.error().isPresent()) {
 			return;
 		}
-		List<String> decomposed = decomposedResult.getOrThrow();
+		List<String> decomposed = decomposedResult.result().get();
 
 		String namespace = location.getNamespace();
 		String pathStr = location.getPath();
@@ -144,7 +144,7 @@ public abstract class VanillaPackResourcesMixin {
 		if (decomposedResult.error().isPresent()) {
 			return;
 		}
-		List<String> decomposed = decomposedResult.getOrThrow();
+		List<String> decomposed = decomposedResult.result().get();
 
 		if (paths.size() == 1) {
 			PathNormalization.ResolvedZipLocation loc = resolved[0];

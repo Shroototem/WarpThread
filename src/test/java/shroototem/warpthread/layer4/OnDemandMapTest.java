@@ -47,7 +47,7 @@ class OnDemandMapTest {
 		assertEquals(1005, map.size());
 		assertTrue(map.containsKey(900));
 		int keys = 0;
-		for (Integer _ : map.keySet()) {
+		for (Integer ignored : map.keySet()) {
 			keys++;
 		}
 		assertEquals(1005, keys);
@@ -60,9 +60,9 @@ class OnDemandMapTest {
 	@Test
 	void modsCanReplaceModels() {
 		OnDemandMap<Integer, String, String> map = lazy(5, 20);
-		assertEquals("v3!", map.computeIfPresent(3, (_, v) -> v + "!"));
-		assertEquals("v9!", map.computeIfPresent(9, (_, v) -> v + "!"));
-		assertNull(map.computeIfPresent(99, (_, v) -> v + "!"));
+		assertEquals("v3!", map.computeIfPresent(3, (key, v) -> v + "!"));
+		assertEquals("v9!", map.computeIfPresent(9, (key, v) -> v + "!"));
+		assertNull(map.computeIfPresent(99, (key, v) -> v + "!"));
 		assertEquals("v9!", map.put(9, "new"));
 		assertEquals("new", map.get(9));
 		for (Map.Entry<Integer, String> entry : map.entrySet()) {
@@ -93,10 +93,10 @@ class OnDemandMapTest {
 					case 1 -> assertEquals(expected.remove(key), map.remove(key));
 					case 2 -> assertEquals(expected.get(key), map.get(key));
 					case 3 -> assertEquals(expected.putIfAbsent(key, value), map.putIfAbsent(key, value));
-					case 4 -> assertEquals(expected.computeIfAbsent(key, _ -> value), map.computeIfAbsent(key, _ -> value));
+					case 4 -> assertEquals(expected.computeIfAbsent(key, ignored -> value), map.computeIfAbsent(key, ignored -> value));
 					case 5 -> assertEquals(expected.merge(key, value, String::concat), map.merge(key, value, String::concat));
 					case 6 -> assertEquals(expected.keySet().remove(key), map.keySet().remove(key));
-					case 7 -> assertEquals(expected.compute(key, (_, _) -> null), map.compute(key, (_, _) -> null));
+					case 7 -> assertEquals(expected.compute(key, (result, error) -> null), map.compute(key, (result, error) -> null));
 					case 8 -> {
 						expected.entrySet().removeIf(e -> e.getKey() % 7 == key % 7);
 						map.entrySet().removeIf(e -> e.getKey() % 7 == key % 7);

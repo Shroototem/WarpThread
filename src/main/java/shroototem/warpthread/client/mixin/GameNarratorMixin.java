@@ -15,7 +15,7 @@ import shroototem.warpthread.WarpThreadRuntime;
 import shroototem.warpthread.client.layer2.LazyNarrator;
 import shroototem.warpthread.layer0.LayerId;
 
-@Mixin(GameNarrator.class)
+@Mixin(value = GameNarrator.class, priority = 500)
 public abstract class GameNarratorMixin {
 	@Shadow
 	@Final
@@ -26,7 +26,8 @@ public abstract class GameNarratorMixin {
 		at = @At(
 			value = "INVOKE",
 			target = "Lcom/mojang/text2speech/Narrator;getNarrator()Lcom/mojang/text2speech/Narrator;"
-		)
+		),
+		require = 0
 	)
 	private static Narrator warpthread$lazyNarrator() {
 		if (!WarpThreadRuntime.layerState().isEnabled(LayerId.LAYER_2_ATLAS)) {
@@ -37,7 +38,7 @@ public abstract class GameNarratorMixin {
 			if (mc != null && mc.options != null && mc.options.narrator().get() != NarratorStatus.OFF) {
 				return Narrator.getNarrator();
 			}
-		} catch (Throwable _) {
+		} catch (Throwable ignored) {
 			// Fall back to lazy proxy if options aren't ready yet.
 		}
 		return new LazyNarrator();

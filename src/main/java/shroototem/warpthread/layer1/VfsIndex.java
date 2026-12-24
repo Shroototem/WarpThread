@@ -1,9 +1,6 @@
 package shroototem.warpthread.layer1;
 
 import java.io.IOException;
-import java.lang.foreign.MemorySegment;
-import java.lang.foreign.ValueLayout;
-import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -16,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import shroototem.warpthread.layer0.BinaryHeader;
+import shroototem.warpthread.layer0.CacheBytes;
 import shroototem.warpthread.layer0.MappedCacheFile;
 import shroototem.warpthread.layer0.ModpackFingerprint;
 
@@ -24,8 +22,6 @@ public final class VfsIndex implements AutoCloseable {
 	static final int ARCHIVE_RECORD_SIZE = 24;
 	static final int ENTRY_RECORD_SIZE = 48;
 
-	private static final ValueLayout.OfInt INT_LE = ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
-	private static final ValueLayout.OfLong LONG_LE = ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
 	private final MappedCacheFile mappedFile;
 	private final long entryTableOffset;
@@ -54,7 +50,7 @@ public final class VfsIndex implements AutoCloseable {
 	@SuppressWarnings("unchecked")
 	public static VfsIndex open(MappedCacheFile mappedFile, ModpackFingerprint expectedFingerprint) throws IOException {
 		try {
-			return mappedFile.withSegment(segment -> {
+			return mappedFile.withBytes(segment -> {
 				try {
 					long fileSize = mappedFile.byteSize();
 					BinaryHeader header = BinaryHeader.readFrom(segment);
@@ -70,10 +66,10 @@ public final class VfsIndex implements AutoCloseable {
 					}
 
 					long payloadBase = BinaryHeader.SIZE;
-					int archiveCount = segment.get(INT_LE, payloadBase);
-					int entryCount = segment.get(INT_LE, payloadBase + 4L);
-					int stringPoolRelOffset = segment.get(INT_LE, payloadBase + 8L);
-					int stringPoolSize = segment.get(INT_LE, payloadBase + 12L);
+					int archiveCount = segment.getInt(payloadBase);
+					int entryCount = segment.getInt(payloadBase + 4L);
+					int stringPoolRelOffset = segment.getInt(payloadBase + 8L);
+					int stringPoolSize = segment.getInt(payloadBase + 12L);
 
 					if (archiveCount < 0 || entryCount < 0 || stringPoolRelOffset < 0 || stringPoolSize < 0) {
 						throw new IOException("Negative count/offset in VFS payload header");
@@ -104,9 +100,9 @@ public final class VfsIndex implements AutoCloseable {
 					String prevPath = null;
 					for (int row = 0; row < entryCount; row++) {
 						long rowOffset = entryTableOffset + (long) row * ENTRY_RECORD_SIZE;
-						int archiveId = segment.get(INT_LE, rowOffset);
-						int pathOff = segment.get(INT_LE, rowOffset + 4L);
-						int pathLen = segment.get(INT_LE, rowOffset + 8L);
+						int archiveId = segment.getInt(rowOffset);
+						int pathOff = segment.getInt(rowOffset + 4L);
+						int pathLen = segment.getInt(rowOffset + 8L);
 						if (archiveId < 0 || archiveId >= archiveCount) {
 							throw new IOException("Out-of-range archiveId " + archiveId + " in VFS entry " + row);
 						}
@@ -131,10 +127,10 @@ public final class VfsIndex implements AutoCloseable {
 					Map<String, Integer> archiveByKey = new HashMap<>(Math.max(16, archiveCount * 2));
 					for (int id = 0; id < archiveCount; id++) {
 						long recOffset = archiveTableOffset + (long) id * ARCHIVE_RECORD_SIZE;
-						int keyOff = segment.get(INT_LE, recOffset);
-						int keyLen = segment.get(INT_LE, recOffset + 4L);
-						long size = segment.get(LONG_LE, recOffset + 8L);
-						long lastModified = segment.get(LONG_LE, recOffset + 16L);
+						int keyOff = segment.getInt(recOffset);
+						int keyLen = segment.getInt(recOffset + 4L);
+						long size = segment.getLong(recOffset + 8L);
+						long lastModified = segment.getLong(recOffset + 16L);
 						String key = readUtf8(segment, stringPoolBase, stringPoolSize, keyOff, keyLen);
 						int start = archiveStarts[id] < 0 ? 0 : archiveStarts[id];
 						int end = archiveStarts[id] < 0 ? 0 : archiveEnds[id];
@@ -201,7 +197,7 @@ public final class VfsIndex implements AutoCloseable {
 		}
 		int count = last - first;
 		int finalFirst = first;
-		return this.mappedFile.withSegment(segment -> {
+		return this.mappedFile.withBytes(segment -> {
 			List<VfsEntry> results = new ArrayList<>(count);
 			for (int row = finalFirst; row < finalFirst + count; row++) {
 				results.add(decodeEntry(segment, row));
@@ -259,18 +255,18 @@ public final class VfsIndex implements AutoCloseable {
 	}
 
 	private VfsEntry readEntryAtRow(int row) {
-		return this.mappedFile.withSegment(segment -> decodeEntry(segment, row));
+		return this.mappedFile.withBytes(segment -> decodeEntry(segment, row));
 	}
 
-	private VfsEntry decodeEntry(MemorySegment segment, int row) {
+	private VfsEntry decodeEntry(CacheBytes segment, int row) {
 		long rowOffset = this.entryTableOffset + (long) row * ENTRY_RECORD_SIZE;
-		int archiveId = segment.get(INT_LE, rowOffset);
-		int method = segment.get(INT_LE, rowOffset + 12L);
-		long dataOffset = segment.get(LONG_LE, rowOffset + 16L);
-		long compressedSize = segment.get(LONG_LE, rowOffset + 24L);
-		long uncompressedSize = segment.get(LONG_LE, rowOffset + 32L);
-		int hotBlobOffset = segment.get(INT_LE, rowOffset + 40L);
-		int hotBlobLength = segment.get(INT_LE, rowOffset + 44L);
+		int archiveId = segment.getInt(rowOffset);
+		int method = segment.getInt(rowOffset + 12L);
+		long dataOffset = segment.getLong(rowOffset + 16L);
+		long compressedSize = segment.getLong(rowOffset + 24L);
+		long uncompressedSize = segment.getLong(rowOffset + 32L);
+		int hotBlobOffset = segment.getInt(rowOffset + 40L);
+		int hotBlobLength = segment.getInt(rowOffset + 44L);
 		return new VfsEntry(
 			archiveId,
 			this.entryPaths[row],
@@ -283,7 +279,7 @@ public final class VfsIndex implements AutoCloseable {
 		);
 	}
 
-	private static String readUtf8(MemorySegment segment, long poolBase, int poolSize, int offset, int length)
+	private static String readUtf8(CacheBytes segment, long poolBase, int poolSize, int offset, int length)
 		throws IOException {
 		if (offset < 0 || length < 0 || offset > poolSize - length) {
 			throw new IOException("VFS string pool out of bounds: offset=" + offset + ", length=" + length);
@@ -292,7 +288,7 @@ public final class VfsIndex implements AutoCloseable {
 			return "";
 		}
 		byte[] bytes = new byte[length];
-		MemorySegment.copy(segment, ValueLayout.JAVA_BYTE, poolBase + offset, bytes, 0, length);
+		segment.copy(poolBase + offset, bytes, 0, length);
 		return new String(bytes, StandardCharsets.UTF_8);
 	}
 

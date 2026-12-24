@@ -24,7 +24,7 @@ public final class ClassPrefetchGuard {
 		List<String> args;
 		try {
 			args = ManagementFactory.getRuntimeMXBean().getInputArguments();
-		} catch (Throwable _) {
+		} catch (Throwable ignored) {
 			args = List.of();
 		}
 		return evaluateEnvironment(cores, args);

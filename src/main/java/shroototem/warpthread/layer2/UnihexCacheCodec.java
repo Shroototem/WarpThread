@@ -2,8 +2,6 @@ package shroototem.warpthread.layer2;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.lang.foreign.MemorySegment;
-import java.lang.foreign.ValueLayout;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -28,7 +26,6 @@ public final class UnihexCacheCodec {
 	private static final int MAX_COMPRESSED_BYTES = 64 * 1024 * 1024;
 	private static final int MAX_UNCOMPRESSED_BYTES = 128 * 1024 * 1024;
 	private static final int MAX_GLYPHS = 2_000_000;
-	private static final ValueLayout.OfInt INT_LE = ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
 	public record CachedUnihexGlyph(int codepoint, byte kind, byte left, byte right, byte[] rawBytes) {
 	}
@@ -115,7 +112,7 @@ public final class UnihexCacheCodec {
 			return Optional.empty();
 		}
 		try (MappedCacheFile mapped = cacheManager.openMapped(fileName)) {
-			CachedUnihexTable decoded = mapped.withSegment(seg -> {
+			CachedUnihexTable decoded = mapped.withBytes(seg -> {
 				try {
 					BinaryHeader header = BinaryHeader.readFrom(seg);
 					header.validate(
@@ -128,23 +125,23 @@ public final class UnihexCacheCodec {
 					if (header.payloadSize() < 4L || header.payloadSize() > MAX_COMPRESSED_BYTES + 4L) {
 						return null;
 					}
-					int uncompLen = seg.get(INT_LE, BinaryHeader.SIZE);
+					int uncompLen = seg.getInt(BinaryHeader.SIZE);
 					if (uncompLen <= 0 || uncompLen > MAX_UNCOMPRESSED_BYTES) {
 						return null;
 					}
 					int compLen = (int) (header.payloadSize() - 4L);
 					byte[] comp = new byte[compLen];
 					if (compLen > 0) {
-						MemorySegment.copy(seg, ValueLayout.JAVA_BYTE, BinaryHeader.SIZE + 4L, comp, 0, compLen);
+						seg.copy(BinaryHeader.SIZE + 4L, comp, 0, compLen);
 					}
 					byte[] raw = Lz4BlockCodec.decompress(comp, uncompLen);
 					return decodeRaw(raw, expectedKey, expectedConfigHash);
-				} catch (IOException _) {
+				} catch (IOException ignored) {
 					return null;
 				}
 			});
 			return Optional.ofNullable(decoded);
-		} catch (IOException _) {
+		} catch (IOException ignored) {
 			return Optional.empty();
 		} finally {
 			cacheManager.closeMapping(fileName);
@@ -185,7 +182,7 @@ public final class UnihexCacheCodec {
 			return Optional.empty();
 		}
 		try (MappedCacheFile mapped = cacheManager.openMapped(fileName)) {
-			CachedUnihexTable decoded = mapped.withSegment(seg -> {
+			CachedUnihexTable decoded = mapped.withBytes(seg -> {
 				try {
 					BinaryHeader header = BinaryHeader.readFrom(seg);
 					header.validate(
@@ -198,23 +195,23 @@ public final class UnihexCacheCodec {
 					if (header.payloadSize() < 4L || header.payloadSize() > MAX_COMPRESSED_BYTES + 4L) {
 						return null;
 					}
-					int uncompLen = seg.get(INT_LE, BinaryHeader.SIZE);
+					int uncompLen = seg.getInt(BinaryHeader.SIZE);
 					if (uncompLen <= 0 || uncompLen > MAX_UNCOMPRESSED_BYTES) {
 						return null;
 					}
 					int compLen = (int) (header.payloadSize() - 4L);
 					byte[] comp = new byte[compLen];
 					if (compLen > 0) {
-						MemorySegment.copy(seg, ValueLayout.JAVA_BYTE, BinaryHeader.SIZE + 4L, comp, 0, compLen);
+						seg.copy(BinaryHeader.SIZE + 4L, comp, 0, compLen);
 					}
 					byte[] raw = Lz4BlockCodec.decompress(comp, uncompLen);
 					return decodeRaw(raw, null, 0L, false);
-				} catch (IOException _) {
+				} catch (IOException ignored) {
 					return null;
 				}
 			});
 			return Optional.ofNullable(decoded);
-		} catch (IOException _) {
+		} catch (IOException ignored) {
 			return Optional.empty();
 		} finally {
 			cacheManager.closeMapping(fileName);

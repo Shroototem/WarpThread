@@ -21,8 +21,10 @@ import net.minecraft.server.packs.resources.ResourceManager;
 public final class ListingAhead {
 	private static final ThreadLocal<ListingAhead> CURRENT = new ThreadLocal<>();
 
+	private static final Identifier ANY_FILE = Ids.of("warpthread", "any_file");
+
 	private final ResourceManager manager;
-	private final Map<FileToIdConverter, FutureTask<Queue<Map<Identifier, Resource>>>> listings = new HashMap<>();
+	private final Map<String, FutureTask<Queue<Map<Identifier, Resource>>>> listings = new HashMap<>();
 
 	private ListingAhead(ResourceManager manager) {
 		this.manager = manager;
@@ -33,18 +35,25 @@ public final class ListingAhead {
 		if (folders.size() < 2) {
 			return;
 		}
-		Map<FileToIdConverter, Integer> uses = new HashMap<>();
+		Map<String, Integer> uses = new HashMap<>();
+		Map<String, FileToIdConverter> byKey = new HashMap<>();
 		for (FileToIdConverter folder : folders) {
-			uses.merge(folder, 1, Integer::sum);
+			uses.merge(key(folder), 1, Integer::sum);
+			byKey.put(key(folder), folder);
 		}
 		ListingAhead ahead = new ListingAhead(manager);
-		uses.forEach((folder, count) -> ahead.listings.put(folder, new FutureTask<>(() -> list(manager, folder, count))));
+		uses.forEach((key, count) -> ahead.listings.put(key, new FutureTask<>(() -> list(manager, byKey.get(key), count))));
 		CURRENT.set(ahead);
 		try {
 			ahead.listings.values().forEach(executor::execute);
-		} catch (RuntimeException _) {
+		} catch (RuntimeException ignored) {
 			// The rest is listed when it is asked for.
 		}
+	}
+
+	/** Older versions of the game do not say whether two folders are the same. */
+	private static String key(FileToIdConverter folder) {
+		return folder.idToFile(ANY_FILE).getPath();
 	}
 
 	private static Queue<Map<Identifier, Resource>> list(ResourceManager manager, FileToIdConverter folder, int uses) {
@@ -73,7 +82,7 @@ public final class ListingAhead {
 	public static Map<Identifier, Resource> take(ResourceManager manager, FileToIdConverter folder) {
 		ListingAhead ahead = CURRENT.get();
 		FutureTask<Queue<Map<Identifier, Resource>>> task =
-			ahead == null || ahead.manager != manager ? null : ahead.listings.get(folder);
+			ahead == null || ahead.manager != manager ? null : ahead.listings.get(key(folder));
 		if (task == null) {
 			return null;
 		}
@@ -81,10 +90,10 @@ public final class ListingAhead {
 		task.run();
 		try {
 			return task.get().poll();
-		} catch (ExecutionException _) {
+		} catch (ExecutionException ignored) {
 			// The game lists it itself and gets the error.
 			return null;
-		} catch (InterruptedException _) {
+		} catch (InterruptedException ignored) {
 			Thread.currentThread().interrupt();
 			return null;
 		}

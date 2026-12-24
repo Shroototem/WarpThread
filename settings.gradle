@@ -1,12 +1,15 @@
 pluginManagement {
 	repositories {
 		maven { name = 'Fabric'; url = 'https://maven.fabricmc.net/' }
+		maven { name = 'Forge'; url = 'https://maven.minecraftforge.net/' }
 		maven { name = 'NeoForged'; url = 'https://maven.neoforged.net/releases' }
 		gradlePluginPortal()
 		mavenCentral()
 	}
 	plugins {
 		id 'net.fabricmc.fabric-loom' version "${loom_version}"
+		id 'net.fabricmc.fabric-loom-remap' version "${loom_version}"
+		id 'net.minecraftforge.gradle' version "${forgegradle_version}"
 		id 'net.neoforged.moddev' version "${moddev_version}"
 	}
 }
@@ -22,11 +25,32 @@ stonecutter {
 
 	create(getRootProject()) {
 		// One target for each game version and loader. Its settings are in versions/<name>/gradle.properties.
+		// Up to 1.21.11 Fabric renames the whole game, which needs a build script of its own.
+		// -Ponly=1.21.11-fabric,26.2-forge leaves all other targets out, which is faster while working on some.
+		def only = providers.gradleProperty('only').getOrNull()?.split(',')
 		def target = { String minecraft, String loader ->
-			version("${minecraft}-${loader}", minecraft).buildscript = "${loader}/build.gradle"
+			// Not finished yet, so these are only built when they are named with -Ponly.
+			if (!only && eval(minecraft, '<1.21')) {
+				return
+			}
+			if (only && !only.contains("${minecraft}-${loader}".toString()) && "${minecraft}-${loader}" != '26.2-fabric') {
+				return
+			}
+			def script = loader == 'fabric' && eval(minecraft, '<26.1') ? 'fabric/renamed.gradle' : "${loader}/build.gradle"
+			version("${minecraft}-${loader}", minecraft).buildscript = script
 		}
-		target('26.2', 'fabric')
-		target('26.1.2', 'neoforge')
+		def newest = ['26.1', '26.1.1', '26.1.2', '26.2', '26.3', '26.4', '26.4.1']
+		def oldest = ['1.18', '1.18.1', '1.18.2', '1.19', '1.19.1', '1.19.2', '1.19.3', '1.19.4', '1.20', '1.20.1', '1.20.2', '1.20.3', '1.20.4', '1.20.5', '1.20.6']
+		def older = ['1.21', '1.21.1', '1.21.2', '1.21.3', '1.21.4', '1.21.5', '1.21.6', '1.21.7', '1.21.8', '1.21.9', '1.21.10', '1.21.11']
+		['fabric', 'neoforge', 'forge'].each { loader ->
+			(oldest + older + newest).each {
+				// There is no Forge for 1.20.5 and 1.21.2. NeoForge began with 1.20.1, where it still runs the file for Forge.
+				def missing = loader == 'forge' ? it in ['1.20.5', '1.21.2'] : loader == 'neoforge' && eval(it, '<1.20.2')
+				if (!missing) {
+					target(it, loader)
+				}
+			}
+		}
 		vcsVersion = '26.2-fabric'
 	}
 }

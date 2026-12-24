@@ -1,0 +1,18 @@
+// For the game versions that Fabric runs under other names than the ones Mojang gave everything.
+plugins {
+	id 'net.fabricmc.fabric-loom-remap'
+}
+
+apply from: rootProject.file('gradle/shared.gradle')
+
+loom {
+	accessWidenerPath = rootProject.file('fabric/resources/warpthread.named.accesswidener')
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${stonecutter.current.version}"
+	mappings loom.officialMojangMappings()
+	modImplementation "net.fabricmc:fabric-loader:${loader_version}"
+}
+
+apply from: rootProject.file('gradle/fabric.gradle')

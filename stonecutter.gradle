@@ -4,4 +4,37 @@ stonecutter.active '26.2-fabric'
 stonecutter.parameters {
 	def loader = current.project.substring(current.project.lastIndexOf('-') + 1)
 	['fabric', 'forge', 'neoforge'].each { constants.put(it, it == loader) }
+	// Mixin before 0.8.7 reads classes in one way only.
+	constants.put('oldmixin', current.project in ['1.21-neoforge'])
+
+	// Names that only changed between game versions. The code uses those of the version above.
+	def rename = { String versions, String from, String to, String... files ->
+		replacements.string(eval(current.version, versions)) {
+			replace(from, to)
+			if (files) {
+				include(files)
+			}
+		}
+	}
+	rename '<26.1', 'getLightDampening', 'getLightBlock'
+	rename '<1.21.11', 'Identifier', 'ResourceLocation'
+	rename '<1.21.11', 'net.minecraft.util.Util', 'net.minecraft.Util'
+	rename '<1.21.11', 'net.minecraft.util.FileUtil', 'net.minecraft.FileUtil'
+	rename '<1.20.2', 'SpriteSourceList;', 'SpriteResourceLoader;', '**/SpriteSourceListMixin.java'
+	rename '<1.20.2', 'SpriteSourceList.class', 'SpriteResourceLoader.class', '**/SpriteSourceListMixin.java'
+	def id = eval(current.version, '<1.21.11') ? 'ResourceLocation' : 'Identifier'
+	if (loader == 'neoforge') {
+		def access = '**/IndexedAccessTransformerList.java'
+		rename '<1.21.3', '<AccessTransformer<?>>', '<AccessTransformer>', access
+		rename '<1.21.3', ' AccessTransformer<?>>', ' AccessTransformer>', access
+		rename '<1.21.3', 'AccessTransformer<?> transformer', 'AccessTransformer transformer', access
+		rename '<1.21.3', 'transformer.getType()', 'transformer.getTarget().getType()', access
+		rename '<1.21.3', 'transformer.targetName()', 'transformer.getTarget().targetName()', access
+	}
+	def listing = ['**/NamespaceListing.java', '**/MultiPackResourceManagerMixin.java', '**/FileToIdConverterMixin.java',
+		'**/ListingAheadTest.java'] as String[]
+	rename '>=26.3', 'import java.util.function.Predicate;', 'import net.minecraft.server.packs.resources.ResourceManager.Selector;', listing
+	rename '>=26.3', "Predicate<${id}>".toString(), 'Selector', listing
+	rename '>=26.3', 'Ljava/util/function/Predicate;', 'Lnet/minecraft/server/packs/resources/ResourceManager$Selector;', listing
+	rename '>=26.3', 'com.mojang.blaze3d.textures.GpuTexture', 'com.mojang.renderpearl.api.textures.GpuTexture'
 }
