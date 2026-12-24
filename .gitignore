@@ -32,6 +32,10 @@ bin/
 
 run/
 
+# logs of test runs
+
+logs/
+
 # java
 
 hs_err_*.log

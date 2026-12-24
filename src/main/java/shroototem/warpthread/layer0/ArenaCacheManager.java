@@ -20,6 +20,8 @@ public final class ArenaCacheManager implements AutoCloseable {
 	public static final String SPRITE_BANK_FILE_PREFIX = "sprite_bank_";
 	public static final String LISTINGS_FILE = "resource_listings.txt";
 	public static final String CLASS_ORDER_FILE = "class_order.bin";
+	public static final String MOD_TIMES_FILE = "mod_times.txt";
+	public static final String MIXIN_CLASSES_FILE = "mixin_classes.txt";
 	public static final String MODEL_CACHE_FILE = "models_cache.bin";
 	public static final String BYTECODE_CACHE_FILE = "bytecode_cache.bin";
 
@@ -168,7 +170,7 @@ public final class ArenaCacheManager implements AutoCloseable {
 	 * is still right for all mods that stayed the same, and whatever is wrong in it is ignored.
 	 */
 	public void invalidateAfterModChange() {
-		invalidateAllExcept(Set.of(CLASS_ORDER_FILE));
+		invalidateAllExcept(Set.of(CLASS_ORDER_FILE, MOD_TIMES_FILE, MIXIN_CLASSES_FILE));
 	}
 
 	public void invalidateAllDataCaches() {

@@ -64,6 +64,7 @@ class ArenaCacheManagerTest {
 	void modChangeKeepsOnlyWhatNeedNotMatch() throws IOException {
 		try (ArenaCacheManager manager = new ArenaCacheManager(this.tempDir.resolve("cache"))) {
 			ClassOrderCache.write(manager, FP, List.of("some.mod.Thing"));
+			manager.writeBytesAtomically(ArenaCacheManager.MOD_TIMES_FILE, "a=1".getBytes(StandardCharsets.UTF_8));
 			manager.writeBytesAtomically(ArenaCacheManager.VFS_INDEX_FILE, new byte[8]);
 			manager.writeBytesAtomically(ArenaCacheManager.LISTINGS_FILE, new byte[8]);
 			manager.writeBytesAtomically("atlas_x.bin", new byte[8]);
@@ -71,6 +72,7 @@ class ArenaCacheManagerTest {
 			manager.invalidateAfterModChange();
 
 			assertEquals(Optional.of(List.of("some.mod.Thing")), ClassOrderCache.read(manager));
+			assertTrue(Files.exists(manager.resolve(ArenaCacheManager.MOD_TIMES_FILE)));
 			assertFalse(Files.exists(manager.resolve(ArenaCacheManager.VFS_INDEX_FILE)));
 			assertFalse(Files.exists(manager.resolve(ArenaCacheManager.LISTINGS_FILE)));
 			assertFalse(Files.exists(manager.resolve("atlas_x.bin")));

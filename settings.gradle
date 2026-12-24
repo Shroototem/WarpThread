@@ -1,13 +1,32 @@
 pluginManagement {
 	repositories {
-		maven {
-			name = 'Fabric'
-			url = 'https://maven.fabricmc.net/'
-		}
-		mavenCentral()
+		maven { name = 'Fabric'; url = 'https://maven.fabricmc.net/' }
+		maven { name = 'NeoForged'; url = 'https://maven.neoforged.net/releases' }
 		gradlePluginPortal()
+		mavenCentral()
+	}
+	plugins {
+		id 'net.fabricmc.fabric-loom' version "${loom_version}"
+		id 'net.neoforged.moddev' version "${moddev_version}"
 	}
 }
 
-// Should match your modid
+plugins {
+	id 'dev.kikugie.stonecutter' version '0.10.1'
+}
+
 rootProject.name = 'warpthread'
+
+stonecutter {
+	kotlinController = false
+
+	create(getRootProject()) {
+		// One target for each game version and loader. Its settings are in versions/<name>/gradle.properties.
+		def target = { String minecraft, String loader ->
+			version("${minecraft}-${loader}", minecraft).buildscript = "${loader}/build.gradle"
+		}
+		target('26.2', 'fabric')
+		target('26.1.2', 'neoforge')
+		vcsVersion = '26.2-fabric'
+	}
+}

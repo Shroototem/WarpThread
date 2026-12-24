@@ -10,7 +10,6 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -41,31 +40,6 @@ public final class ModpackFingerprinter {
 		return new ModpackFingerprint(buf.getLong(), buf.getLong());
 	}
 
-	public static Set<String> detectMixinPluginModIds() {
-		Set<String> modIds = new LinkedHashSet<>();
-		try {
-			Class<?> iMixinConfigClass = Class.forName("org.spongepowered.asm.mixin.extensibility.IMixinConfig");
-			var getPluginMethod = iMixinConfigClass.getMethod("getPlugin");
-			var getCleanSourceIdMethod = iMixinConfigClass.getMethod("getCleanSourceId");
-			List<?> activeConfigs = shroototem.warpthread.layer5.MixinConfigHasher.collectActiveConfigs();
-			for (Object mixinConfig : activeConfigs) {
-				if (mixinConfig == null) {
-					continue;
-				}
-				Object plugin = getPluginMethod.invoke(mixinConfig);
-				if (plugin != null) {
-					Object sourceId = getCleanSourceIdMethod.invoke(mixinConfig);
-					if (sourceId instanceof String id && !id.isBlank()) {
-						modIds.add(id);
-					}
-				}
-			}
-		} catch (Throwable _) {
-			// Mixin subsystem may be absent in unit tests or unusual launch environments.
-		}
-		return modIds;
-	}
-
 	private static void hashDirectoryMetadata(
 		MessageDigest digest,
 		String sectionTag,
@@ -89,6 +63,14 @@ public final class ModpackFingerprinter {
 				if (name.startsWith(".") || name.endsWith(".tmp")) {
 					return;
 				}
+				//? if neoforge {
+				/*if ("MODS".equals(sectionTag)) {
+					String lower = name.toLowerCase(Locale.ROOT);
+					if (lower.startsWith("warpthread") && lower.endsWith(".jar")) {
+						return;
+					}
+				}
+				*///?}
 				String relPath = PathNormalization.normalizeRelative(dir, file);
 				if (resourcePackFilter && !isRelevantResourcePackFile(relPath, name)) {
 					return;

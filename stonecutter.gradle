@@ -1,0 +1,7 @@
+// The version that the code in src, fabric and neoforge is shown for.
+stonecutter.active '26.2-fabric'
+
+stonecutter.parameters {
+	def loader = current.project.substring(current.project.lastIndexOf('-') + 1)
+	['fabric', 'forge', 'neoforge'].each { constants.put(it, it == loader) }
+}

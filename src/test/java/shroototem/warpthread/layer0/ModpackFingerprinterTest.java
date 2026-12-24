@@ -146,6 +146,60 @@ class ModpackFingerprinterTest {
 		assertNotEquals(baseline, ModpackFingerprinter.compute(inputs));
 	}
 
+	//? if neoforge {
+	/*@Test
+	void warpThreadJarChangesInModsAreIgnored() throws IOException {
+		Path mods = Files.createDirectories(this.tempDir.resolve("mods"));
+		Path packs = Files.createDirectories(this.tempDir.resolve("resourcepacks"));
+		Path config = Files.createDirectories(this.tempDir.resolve("config"));
+
+		Path otherMod = mods.resolve("examplemod.jar");
+		Files.write(otherMod, new byte[]{1, 2, 3, 4});
+		Files.setLastModifiedTime(otherMod, FileTime.fromMillis(1_700_000_000_000L));
+
+		FingerprintInputs inputs = baseInputs(mods, null, null, Set.of());
+		ModpackFingerprint baseline = ModpackFingerprinter.compute(inputs);
+
+		Path wtJar = mods.resolve("warpthread-neoforge-1.0.0.jar");
+		Files.write(wtJar, new byte[]{5, 6, 7});
+		Files.setLastModifiedTime(wtJar, FileTime.fromMillis(1_700_000_001_000L));
+		assertEquals(baseline, ModpackFingerprinter.compute(inputs));
+
+		Files.write(wtJar, new byte[]{5, 6, 7, 8, 9, 10});
+		Files.setLastModifiedTime(wtJar, FileTime.fromMillis(1_700_000_009_000L));
+		assertEquals(baseline, ModpackFingerprinter.compute(inputs));
+
+		Path wtUpper = mods.resolve("WarpThread-2.0.0.JAR");
+		Files.write(wtUpper, new byte[]{42});
+		assertEquals(baseline, ModpackFingerprinter.compute(inputs));
+	}
+	*///?}
+
+	@Test
+	void nullResourcePacksAndConfigDirsIgnoreNonModChanges() throws IOException {
+		Path mods = Files.createDirectories(this.tempDir.resolve("mods"));
+		Path packs = Files.createDirectories(this.tempDir.resolve("resourcepacks"));
+		Path config = Files.createDirectories(this.tempDir.resolve("config"));
+
+		Path modJar = mods.resolve("alpha.jar");
+		Files.write(modJar, new byte[]{1, 2, 3});
+		Files.setLastModifiedTime(modJar, FileTime.fromMillis(1_700_000_000_000L));
+
+		FingerprintInputs modListOnly = new FingerprintInputs(
+			"26.1.2", "neoforge-26.1.2.130", "25", BinaryHeader.CURRENT_SCHEMA_VERSION,
+			mods, null, null, Set.of()
+		);
+		ModpackFingerprint baseline = ModpackFingerprinter.compute(modListOnly);
+
+		Files.write(packs.resolve("new-pack.zip"), new byte[]{9, 9, 9});
+		Files.writeString(config.resolve("examplemod.json"), "{\"changed\":true}", StandardCharsets.UTF_8);
+		assertEquals(baseline, ModpackFingerprinter.compute(modListOnly));
+
+		// Adding a real mod JAR still invalidates.
+		Files.write(mods.resolve("beta.jar"), new byte[]{4, 5, 6});
+		assertNotEquals(baseline, ModpackFingerprinter.compute(modListOnly));
+	}
+
 	@Test
 	void fingerprintPersistenceRoundTrip() throws IOException {
 		ModpackFingerprint original = new ModpackFingerprint(0x0123456789ABCDEFL, 0xFEDCBA9876543210L);

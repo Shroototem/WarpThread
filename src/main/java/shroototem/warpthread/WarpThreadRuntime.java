@@ -12,17 +12,14 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
-import net.fabricmc.loader.api.FabricLoader;
-import net.fabricmc.loader.api.ModContainer;
 import net.minecraft.util.datafix.DataFixers;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import shroototem.warpthread.layer0.ArenaCacheManager;
 import shroototem.warpthread.layer0.BackgroundResource;
-import shroototem.warpthread.layer0.BinaryHeader;
 import shroototem.warpthread.layer0.BootHistory;
 import shroototem.warpthread.layer0.ClassMemoryHeadroom;
-import shroototem.warpthread.layer0.FingerprintInputs;
+import shroototem.warpthread.layer0.HardwareReportDelay;
 import shroototem.warpthread.layer0.LayerId;
 import shroototem.warpthread.layer0.LayerState;
 import shroototem.warpthread.layer0.ModpackFingerprint;
@@ -33,14 +30,8 @@ import shroototem.warpthread.layer1.VfsIndexBuilder;
 import shroototem.warpthread.layer1.VfsService;
 import shroototem.warpthread.layer2.AtlasCacheService;
 import shroototem.warpthread.layer2.DeferredDfuController;
-import shroototem.warpthread.layer3.ClassPrefetchService;
 import shroototem.warpthread.layer4.MixinNeighbours;
 import shroototem.warpthread.layer4.ModelBinaryCache;
-import shroototem.warpthread.layer4.ShapeUnions;
-import shroototem.warpthread.layer4.StateValueRows;
-import shroototem.warpthread.layer5.KnotTransformerBridge;
-import shroototem.warpthread.layer5.MixinConfigHasher;
-import shroototem.warpthread.layer5.PostMixinBytecodeCache;
 
 public final class WarpThreadRuntime {
 	private static final Logger LOGGER = LoggerFactory.getLogger(WarpThread.MOD_ID);
@@ -59,9 +50,7 @@ public final class WarpThreadRuntime {
 	private static volatile ArenaCacheManager cacheManager;
 	private static volatile ModpackFingerprint currentFingerprint;
 	private static volatile AtlasCacheService atlasCacheService;
-	private static volatile ClassPrefetchService classPrefetchService;
 	private static volatile ModelBinaryCache modelBinaryCache;
-	private static volatile PostMixinBytecodeCache bytecodeCache;
 
 	private WarpThreadRuntime() {
 	}
@@ -90,10 +79,6 @@ public final class WarpThreadRuntime {
 
 	public static AtlasCacheService atlasCacheService() {
 		return atlasCacheService;
-	}
-
-	public static ClassPrefetchService classPrefetchService() {
-		return classPrefetchService;
 	}
 
 	/**
@@ -126,8 +111,8 @@ public final class WarpThreadRuntime {
 		return modelBinaryCache;
 	}
 
-	public static PostMixinBytecodeCache bytecodeCache() {
-		return bytecodeCache;
+	static ArenaCacheManager cacheManager() {
+		return cacheManager;
 	}
 
 	public static ModpackFingerprint currentFingerprint() {
@@ -170,40 +155,21 @@ public final class WarpThreadRuntime {
 		if (!INITIALIZED.compareAndSet(false, true)) {
 			return;
 		}
-		PROFILER.recordDurationMillis(StartupPhase.JVM_PRE_BOOT, ManagementFactory.getRuntimeMXBean().getUptime());
+		PROFILER.recordDurationMillis(StartupPhase.JVM_PRE_BOOT, LoaderHooks.preBootUptimeMs());
 		PROFILER.beginPhaseOnce(StartupPhase.TOTAL_BOOT);
 		PROFILER.beginPhaseOnce(StartupPhase.PRE_LAUNCH);
 
 		try {
-			FabricLoader loader = FabricLoader.getInstance();
-			Path gameDir = loader.getGameDir().toAbsolutePath().normalize();
+			Path gameDir = LoaderHooks.gameDir().toAbsolutePath().normalize();
 			Path cacheDir = gameDir.resolve(".cache").resolve(WarpThread.MOD_ID);
-			Path modsDir = gameDir.resolve("mods");
+			Path modsDir = LoaderHooks.modsDir().toAbsolutePath().normalize();
 			Path resourcePacksDir = gameDir.resolve("resourcepacks");
-			Path configDir = loader.getConfigDir().toAbsolutePath().normalize();
-
-			String mcVersion = loader.getRawGameVersion();
-			String loaderVersion = loader.getModContainer("fabricloader")
-				.map(ModContainer::getMetadata)
-				.map(meta -> meta.getVersion().getFriendlyString())
-				.orElse("unknown");
-			String javaVersion = Runtime.version().toString();
-			Set<String> mixinPluginModIds = ModpackFingerprinter.detectMixinPluginModIds();
 
 			ArenaCacheManager manager = new ArenaCacheManager(cacheDir);
 			cacheManager = manager;
 			Runtime.getRuntime().addShutdownHook(new Thread(WarpThreadRuntime::shutdown, "WarpThread-Shutdown"));
 
-			ModpackFingerprint fingerprint = ModpackFingerprinter.compute(new FingerprintInputs(
-				mcVersion,
-				loaderVersion,
-				javaVersion,
-				BinaryHeader.CURRENT_SCHEMA_VERSION,
-				modsDir,
-				resourcePacksDir,
-				configDir,
-				mixinPluginModIds
-			));
+			ModpackFingerprint fingerprint = ModpackFingerprinter.compute(LoaderHooks.fingerprintInputs(modsDir, resourcePacksDir));
 			currentFingerprint = fingerprint;
 
 			// Invalidate all stale data caches if the modpack fingerprint changed since last launch.
@@ -211,9 +177,15 @@ public final class WarpThreadRuntime {
 			ModpackFingerprint stored = ModpackFingerprint.load(fpFile).orElse(null);
 			boolean fingerprintMismatch = !fingerprint.equals(stored);
 			if (fingerprintMismatch) {
+				if (stored != null) {
+					LOGGER.info("[WarpThread] Modpack fingerprint changed ({} -> {}); rebuilding caches.",
+						stored.toHex(), fingerprint.toHex());
+				}
 				manager.invalidateAfterModChange();
 				fingerprint.save(fpFile);
 			}
+
+			LoaderHooks.beforeIndex(manager, fingerprint);
 
 			// Layer 1: Persistent VFS Index & Hot Assets Blob.
 			if (LAYER_STATE.isEnabled(LayerId.LAYER_1_VFS)) {
@@ -232,84 +204,11 @@ public final class WarpThreadRuntime {
 				atlasCacheService = new AtlasCacheService(manager, fingerprint, LAYER_STATE, LOGGER);
 			}
 
-			// Layer 3: Background Class Prefetching.
-			ClassPrefetchService prefetch = null;
-			if (LAYER_STATE.isEnabled(LayerId.LAYER_3_PREFETCH)) {
-				prefetch = ClassPrefetchService.initialize(manager, fingerprint, LAYER_STATE, LOGGER);
-				classPrefetchService = prefetch;
-			}
-
-			// Analyze active Mixin configs once when Layer 3 or Layer 5 is enabled.
-			MixinConfigHasher.MixinAnalysis mixinAnalysis = null;
-			if (prefetch != null || LAYER_STATE.isEnabled(LayerId.LAYER_5_BYTECODE)) {
-				mixinAnalysis = MixinConfigHasher.analyzeRuntime(fingerprint);
-			}
-
-			// Layer 5: Post-Mixin Bytecode Cache.
-			PostMixinBytecodeCache bcCache = null;
-			if (LAYER_STATE.isEnabled(LayerId.LAYER_5_BYTECODE) && mixinAnalysis != null) {
-				bcCache = new PostMixinBytecodeCache(
-					manager,
-					mixinAnalysis.combinedFingerprint(),
-					mixinAnalysis.excludedTargets(),
-					mixinAnalysis.mixinPackages(),
-					LOGGER
-				);
-				boolean loadedBc = bcCache.tryLoad();
-				bytecodeCache = bcCache;
-				LOGGER.info(
-					"[WarpThread] Layer 5 Bytecode Cache ready (configs={}, targets={}, excludedTargets={}, excludedPkgs={}, cachedClasses={}, fastPath={}).",
-					mixinAnalysis.configCount(),
-					mixinAnalysis.allTransformableTargets().size(),
-					mixinAnalysis.excludedTargets().size(),
-					mixinAnalysis.mixinPackages().size(),
-					loadedBc ? bcCache.cachedCount() : 0,
-					mixinAnalysis.fastPathSafe()
-				);
-			}
-
-			// Configure Layer 3 exclusions so prefetch threads only touch lock-free untouched classes
-			// and Layer-5-cached Mixin targets — never contending on synchronized(MixinTransformer).
-			if (prefetch != null && mixinAnalysis != null) {
-				Set<String> prefetchExcludedPackages = new LinkedHashSet<>(mixinAnalysis.mixinPackages());
-				prefetchExcludedPackages.addAll(mixinAnalysis.pluginPackages());
-				Set<String> uncachedMixinTargets = new LinkedHashSet<>(mixinAnalysis.allTransformableTargets());
-				if (bcCache != null) {
-					uncachedMixinTargets.removeAll(bcCache.cachedClassNames());
-				}
-				prefetch.setExclusions(prefetchExcludedPackages, uncachedMixinTargets);
-			}
-
-			// Install shared Knot transformer hook once for Layers 3 & 5, deferred until Main loads
-			// so other preLaunch entrypoints (e.g., MixinExtras) complete initialization first.
-			if (prefetch != null || bcCache != null) {
-				ClassLoader targetCl = WarpThreadRuntime.class.getClassLoader();
-				ClassPrefetchService prefetchRef = prefetch;
-				Runnable onLaunchStart = () -> {
-					if (prefetchRef != null && prefetchRef.hasCachedOrder()) {
-						prefetchRef.startPrefetch(targetCl);
-						LOGGER.info("[WarpThread] Layer 3 Class Prefetch started ({} daemon workers).",
-							prefetchRef.workerThreads());
-					}
-				};
-				boolean fastPathSafe = mixinAnalysis != null && mixinAnalysis.fastPathSafe();
-				Set<String> allTargets = mixinAnalysis != null ? mixinAnalysis.allTransformableTargets() : Set.of();
-				Set<String> mixinPkgs = mixinAnalysis != null ? mixinAnalysis.mixinPackages() : Set.of();
-				KnotTransformerBridge.install(
-					targetCl,
-					LAYER_STATE,
-					prefetch,
-					bcCache,
-					onLaunchStart,
-					fastPathSafe,
-					allTargets,
-					mixinPkgs,
-					LOGGER
-				);
-			}
+			// Layers 3 and 5 depend on how the mod loader loads classes.
+			LoaderHooks.afterIndex(manager, fingerprint);
 		} catch (Throwable t) {
-			LOGGER.warn("[WarpThread] Unexpected error during preLaunch; falling back to vanilla startup.", t);
-			LAYER_STATE.disableAllOptimizations("preLaunch failure: " + t.getMessage());
+			LOGGER.warn("[WarpThread] Unexpected error during early init; falling back to vanilla startup.", t);
+			LAYER_STATE.disableAllOptimizations("early init failure: " + t.getMessage());
 			closeResourcesQuietly();
 		} finally {
 			PROFILER.endPhaseOnce(StartupPhase.PRE_LAUNCH);
@@ -341,7 +240,7 @@ public final class WarpThreadRuntime {
 
 			long vfsStartNanos = System.nanoTime();
 			manager.invalidateLayerCaches(LayerId.LAYER_1_VFS);
-			List<Path> extraArchives = collectVanillaMinecraftJars();
+			List<Path> extraArchives = collectExtraArchives();
 			VfsIndexBuilder.BuildResult result = VfsIndexBuilder.build(
 				manager, fingerprint, modsDir, resourcePacksDir, extraArchives, LOGGER
 			);
@@ -365,30 +264,22 @@ public final class WarpThreadRuntime {
 		}
 	}
 
-	private static List<Path> collectVanillaMinecraftJars() {
+	private static List<Path> collectExtraArchives() {
 		List<Path> jars = new ArrayList<>();
 		try {
-			FabricLoader.getInstance().getModContainer("minecraft").ifPresent(container -> {
-				for (Path path : container.getOrigin().getPaths()) {
-					if (path != null && Files.isRegularFile(path)) {
-						Path namePath = path.getFileName();
-						if (namePath != null) {
-							String lower = namePath.toString().toLowerCase(Locale.ROOT);
-							if (lower.endsWith(".jar") || lower.endsWith(".zip")) {
-								jars.add(path.toAbsolutePath().normalize());
-							}
-						}
-					}
+			for (Path path : LoaderHooks.extraArchives()) {
+				if (path == null || !Files.isRegularFile(path) || path.getFileName() == null) {
+					continue;
 				}
-			});
+				String lower = path.getFileName().toString().toLowerCase(Locale.ROOT);
+				if (lower.endsWith(".jar") || lower.endsWith(".zip")) {
+					jars.add(path.toAbsolutePath().normalize());
+				}
+			}
 		} catch (Throwable t) {
-			LOGGER.debug("[WarpThread] Could not locate vanilla Minecraft JAR for VFS indexing: {}", t.getMessage());
+			LOGGER.debug("[WarpThread] Could not list the mod loader's own files for VFS indexing: {}", t.getMessage());
 		}
 		return jars;
-	}
-
-	public static void onMainInitStarted() {
-		KnotTransformerBridge.notifyGameLaunchStarted();
 	}
 
 	public static void startLayer2PreloadAsync() {
@@ -468,26 +359,13 @@ public final class WarpThreadRuntime {
 
 		ClassMemoryHeadroom.stop();
 
-		ClassPrefetchService prefetch = classPrefetchService;
-		if (prefetch != null) {
-			prefetch.onBootReady();
-		}
-
-		PostMixinBytecodeCache bcCache = bytecodeCache;
-		if (bcCache != null) {
-			bcCache.flushAsync();
-		}
-
+		LoaderHooks.onBootReady();
 		triggerDeferredDfuIfNeeded();
 		finishListings();
 		AtlasCacheService atlasToClear = atlasCacheService;
 		if (atlasToClear != null) {
 			atlasToClear.clearPreloaded();
 		}
-
-		LOGGER.info("[WarpThread] Merged {} shapes at once and used {} of {} state tables again.",
-			ShapeUnions.merged(), StateValueRows.reused(), StateValueRows.tables());
-		StateValueRows.close();
 
 		StringBuilder extra = new StringBuilder(256);
 		VfsService vfs = vfsService();
@@ -496,16 +374,11 @@ public final class WarpThreadRuntime {
 		if (atlas != null) {
 			extra.append("\n  ").append(atlas.formatStats(DEFERRED_DFU));
 		}
-		if (prefetch != null) {
-			extra.append("\n  ").append(prefetch.formatStats());
-		}
 		ModelBinaryCache models = modelBinaryCache;
 		if (models != null) {
 			extra.append("\n  ").append(models.formatStats());
 		}
-		if (bcCache != null) {
-			extra.append("\n  ").append(bcCache.formatStats());
-		}
+		LoaderHooks.appendStats(extra);
 
 		String banner = null;
 		ArenaCacheManager manager = cacheManager;
@@ -521,6 +394,7 @@ public final class WarpThreadRuntime {
 
 		LOGGER.info("[WarpThread] Ready at {}.", readyPoint);
 		PROFILER.logSummary(LOGGER, banner, extra.toString());
+		HardwareReportDelay.runPostponed();
 	}
 
 	private static void finishListings() {
@@ -548,15 +422,7 @@ public final class WarpThreadRuntime {
 	}
 
 	private static void closeResourcesQuietly() {
-		ClassPrefetchService prefetch = classPrefetchService;
-		classPrefetchService = null;
-		if (prefetch != null) {
-			try {
-				prefetch.close();
-			} catch (Throwable t) {
-				LOGGER.warn("[WarpThread] Error closing ClassPrefetchService: {}", t.getMessage());
-			}
-		}
+		LoaderHooks.close();
 
 		AtlasCacheService atlas = atlasCacheService;
 		atlasCacheService = null;
@@ -575,16 +441,6 @@ public final class WarpThreadRuntime {
 				models.close();
 			} catch (Throwable t) {
 				LOGGER.warn("[WarpThread] Error closing ModelBinaryCache: {}", t.getMessage());
-			}
-		}
-
-		PostMixinBytecodeCache bcCache = bytecodeCache;
-		bytecodeCache = null;
-		if (bcCache != null) {
-			try {
-				bcCache.close();
-			} catch (Throwable t) {
-				LOGGER.warn("[WarpThread] Error closing PostMixinBytecodeCache: {}", t.getMessage());
 			}
 		}
 

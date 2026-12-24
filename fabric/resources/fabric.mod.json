@@ -1,0 +1,40 @@
+{
+	"schemaVersion": 1,
+	"id": "warpthread",
+	"version": "${version}",
+	"name": "${name}",
+	"description": "${description}",
+	"authors": [
+		"${author}"
+	],
+	"contact": {
+		"homepage": "https://github.com/Shroototem/WarpThread",
+		"sources": "https://github.com/Shroototem/WarpThread"
+	},
+	"license": "${license}",
+	"icon": "assets/warpthread/icon.png",
+	"environment": "*",
+	"entrypoints": {
+		"preLaunch": [
+			"shroototem.warpthread.WarpThreadPreLaunch"
+		],
+		"main": [
+			"shroototem.warpthread.WarpThread"
+		],
+		"client": [
+			"shroototem.warpthread.client.WarpThreadClient"
+		]
+	},
+	"mixins": [
+		"warpthread.mixins.json",
+		{
+			"config": "warpthread.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=${loader_version}",
+		"minecraft": "${minecraft_range}",
+		"java": ">=${java_version}"
+	}
+}

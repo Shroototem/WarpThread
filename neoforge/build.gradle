@@ -1,0 +1,47 @@
+plugins {
+	id 'java-library'
+	id 'net.neoforged.moddev'
+}
+
+apply from: rootProject.file('gradle/shared.gradle')
+
+neoForge {
+	version = neo_version
+	accessTransformers.files.setFrom rootProject.file('neoforge/resources/META-INF/accesstransformer.cfg')
+
+	mods {
+		"${mod_id}" {
+			sourceSet(sourceSets.main)
+		}
+	}
+}
+
+sourceSets {
+	test {
+		compileClasspath += sourceSets.main.compileClasspath
+	}
+}
+
+test {
+	// The mod loader's class loader needs this. Launchers get it from NeoForge's own version file.
+	jvmArgs '--add-opens=java.base/java.lang.invoke=ALL-UNNAMED'
+	classpath += sourceSets.main.runtimeClasspath
+}
+
+processResources {
+	def values = [
+		minecraft_version_range: minecraft_version_range,
+		neo_version_range      : neo_version_range,
+		loader_version_range   : loader_version_range,
+		mod_id                 : mod_id,
+		mod_name               : mod_name,
+		mod_license            : mod_license,
+		mod_version            : version,
+		mod_authors            : mod_authors,
+		mod_description        : "${mod_description} ${stonecutter.current.version} (NeoForge)."
+	]
+	inputs.properties values
+	filesMatching('META-INF/neoforge.mods.toml') {
+		expand values
+	}
+}

@@ -1,0 +1,61 @@
+// What every target has in common. Each loader's build.gradle applies this.
+def loader = stonecutter.current.project.substring(stonecutter.current.project.lastIndexOf('-') + 1)
+def minecraft = stonecutter.current.version
+def javaVersion = Integer.parseInt(java_version)
+
+base.archivesName = "${mod_id}-${loader}-${minecraft}"
+
+sourceSets {
+	main {
+		java.srcDir "${loader}/java"
+		resources.srcDir "${loader}/resources"
+	}
+	test {
+		java.srcDir "${loader}/test"
+	}
+}
+
+repositories {
+	mavenCentral()
+}
+
+dependencies {
+	testImplementation platform('org.junit:junit-bom:5.11.4')
+	testImplementation 'org.junit.jupiter:junit-jupiter'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+java {
+	withSourcesJar()
+	sourceCompatibility = JavaVersion.toVersion(javaVersion)
+	targetCompatibility = JavaVersion.toVersion(javaVersion)
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.encoding = 'UTF-8'
+	options.release = javaVersion
+}
+
+test {
+	useJUnitPlatform()
+	testLogging {
+		events 'failed'
+		exceptionFormat 'full'
+	}
+}
+
+jar {
+	def licenseName = "LICENSE_${mod_id}"
+	from(rootProject.file('LICENSE')) {
+		rename { licenseName }
+	}
+}
+
+// Puts the finished mod files of all targets together in build/libs.
+def collect = tasks.register('collectJar', Copy) {
+	from tasks.named('jar')
+	into rootProject.layout.buildDirectory.dir('libs')
+}
+tasks.named('build') {
+	dependsOn collect
+}
