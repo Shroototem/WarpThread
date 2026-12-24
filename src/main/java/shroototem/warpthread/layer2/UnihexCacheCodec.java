@@ -176,8 +176,62 @@ public final class UnihexCacheCodec {
 		return out.toByteArray();
 	}
 
+	public static Optional<CachedUnihexTable> readFileUnchecked(
+		ArenaCacheManager cacheManager,
+		ModpackFingerprint expectedFingerprint,
+		String fileName
+	) {
+		if (!Files.isRegularFile(cacheManager.resolve(fileName))) {
+			return Optional.empty();
+		}
+		try (MappedCacheFile mapped = cacheManager.openMapped(fileName)) {
+			CachedUnihexTable decoded = mapped.withSegment(seg -> {
+				try {
+					BinaryHeader header = BinaryHeader.readFrom(seg);
+					header.validate(
+						BinaryHeader.UNIHEX_MAGIC,
+						BinaryHeader.CURRENT_SCHEMA_VERSION,
+						expectedFingerprint,
+						mapped.byteSize(),
+						seg
+					);
+					if (header.payloadSize() < 4L || header.payloadSize() > MAX_COMPRESSED_BYTES + 4L) {
+						return null;
+					}
+					int uncompLen = seg.get(INT_LE, BinaryHeader.SIZE);
+					if (uncompLen <= 0 || uncompLen > MAX_UNCOMPRESSED_BYTES) {
+						return null;
+					}
+					int compLen = (int) (header.payloadSize() - 4L);
+					byte[] comp = new byte[compLen];
+					if (compLen > 0) {
+						MemorySegment.copy(seg, ValueLayout.JAVA_BYTE, BinaryHeader.SIZE + 4L, comp, 0, compLen);
+					}
+					byte[] raw = Lz4BlockCodec.decompress(comp, uncompLen);
+					return decodeRaw(raw, null, 0L, false);
+				} catch (IOException _) {
+					return null;
+				}
+			});
+			return Optional.ofNullable(decoded);
+		} catch (IOException _) {
+			return Optional.empty();
+		} finally {
+			cacheManager.closeMapping(fileName);
+		}
+	}
+
 	private static CachedUnihexTable decodeRaw(byte[] raw, String expectedKey, long expectedConfigHash)
 		throws IOException {
+		return decodeRaw(raw, expectedKey, expectedConfigHash, true);
+	}
+
+	private static CachedUnihexTable decodeRaw(
+		byte[] raw,
+		String expectedKey,
+		long expectedConfigHash,
+		boolean checkExpectations
+	) throws IOException {
 		ByteBuffer buf = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
 		if (buf.remaining() < 16) {
 			return null;
@@ -191,7 +245,8 @@ public final class UnihexCacheCodec {
 		String key = new String(keyBytes, StandardCharsets.UTF_8);
 		long configHash = buf.getLong();
 		int glyphCount = buf.getInt();
-		if (!key.equals(expectedKey) || configHash != expectedConfigHash || glyphCount < 0 || glyphCount > MAX_GLYPHS) {
+		if ((checkExpectations && (!key.equals(expectedKey) || configHash != expectedConfigHash))
+			|| glyphCount < 0 || glyphCount > MAX_GLYPHS) {
 			return null;
 		}
 

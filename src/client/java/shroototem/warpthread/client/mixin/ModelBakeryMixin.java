@@ -7,6 +7,7 @@ import java.util.concurrent.Executor;
 import java.util.function.BiFunction;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.client.resources.model.ModelBakery;
+import net.minecraft.client.resources.model.ModelManager;
 import net.minecraft.client.resources.model.sprite.MaterialBaker;
 import net.minecraft.client.resources.model.sprite.SpriteGetter;
 import net.minecraft.util.thread.ParallelMapTransform;
@@ -22,7 +23,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import shroototem.warpthread.WarpThreadRuntime;
 import shroototem.warpthread.client.layer4.ClientModelCacheBridge;
 import shroototem.warpthread.client.layer4.LazyBlockStateModelMap;
-import shroototem.warpthread.layer0.LayerId;
 import shroototem.warpthread.layer4.ModelBinaryCache;
 
 @Mixin(ModelBakery.class)
@@ -58,14 +58,15 @@ public abstract class ModelBakeryMixin {
 			value = "INVOKE",
 			target = "Lnet/minecraft/util/thread/ParallelMapTransform;schedule(Ljava/util/Map;Ljava/util/function/BiFunction;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;",
 			ordinal = 0
-		)
+		),
+		require = 0
 	)
 	private CompletableFuture<Map<BlockState, BlockStateModel>> warpthread$lazyBakeBlockStateModels(
 		Map<BlockState, BlockStateModel.UnbakedRoot> unbakedModels,
 		BiFunction<BlockState, BlockStateModel.UnbakedRoot, BlockStateModel> bakerFn,
 		Executor executor
 	) {
-		if (!WarpThreadRuntime.layerState().isEnabled(LayerId.LAYER_4_MODELS)) {
+		if (!WarpThreadRuntime.mayBakeModelsOnDemand(ModelBakery.class, ModelManager.class)) {
 			return ParallelMapTransform.schedule(unbakedModels, bakerFn, executor);
 		}
 		Map<BlockState, BlockStateModel.UnbakedRoot> eager = new IdentityHashMap<>();

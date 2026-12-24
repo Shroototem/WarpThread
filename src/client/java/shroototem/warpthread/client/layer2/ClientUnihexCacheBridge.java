@@ -1,6 +1,8 @@
 package shroototem.warpthread.client.layer2;
 
 import com.mojang.blaze3d.font.GlyphProvider;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.nio.ByteBuffer;
@@ -13,6 +15,7 @@ import java.util.List;
 import net.minecraft.client.gui.font.CodepointMap;
 import net.minecraft.client.gui.font.providers.UnihexProvider;
 import net.minecraft.resources.Identifier;
+import shroototem.warpthread.WarpThread;
 import shroototem.warpthread.layer2.UnihexCacheCodec;
 
 public final class ClientUnihexCacheBridge {
@@ -22,21 +25,21 @@ public final class ClientUnihexCacheBridge {
 	}
 
 	private record Handles(
-		Constructor<?> providerCtor,
+		MethodHandle providerCtor,
 		Field glyphsField,
 		Class<?> glyphClass,
-		Constructor<?> glyphCtor,
+		MethodHandle glyphCtor,
 		Field glyphContentsField,
 		Field glyphLeftField,
 		Field glyphRightField,
 		Class<?> byteContentsClass,
-		Constructor<?> byteContentsCtor,
+		MethodHandle byteContentsCtor,
 		Field byteContentsArrField,
 		Class<?> shortContentsClass,
-		Constructor<?> shortContentsCtor,
+		MethodHandle shortContentsCtor,
 		Field shortContentsArrField,
 		Class<?> intContentsClass,
-		Constructor<?> intContentsCtor,
+		MethodHandle intContentsCtor,
 		Field intContentsArrField,
 		Field intContentsBitWidthField,
 		Field overrideFromField,
@@ -47,6 +50,7 @@ public final class ClientUnihexCacheBridge {
 
 	private static Handles resolveHandles() {
 		try {
+			MethodHandles.Lookup lookup = MethodHandles.lookup();
 			Class<?> providerClass = UnihexProvider.class;
 			Constructor<?> providerCtor = providerClass.getDeclaredConstructor(CodepointMap.class);
 			providerCtor.setAccessible(true);
@@ -94,28 +98,29 @@ public final class ClientUnihexCacheBridge {
 			overrideDims.setAccessible(true);
 
 			return new Handles(
-				providerCtor,
+				lookup.unreflectConstructor(providerCtor),
 				glyphsField,
 				glyphClass,
-				glyphCtor,
+				lookup.unreflectConstructor(glyphCtor),
 				glyphContentsField,
 				glyphLeftField,
 				glyphRightField,
 				byteClass,
-				byteCtor,
+				lookup.unreflectConstructor(byteCtor),
 				byteArr,
 				shortClass,
-				shortCtor,
+				lookup.unreflectConstructor(shortCtor),
 				shortArr,
 				intClass,
-				intCtor,
+				lookup.unreflectConstructor(intCtor),
 				intArr,
 				intBitWidth,
 				overrideFrom,
 				overrideTo,
 				overrideDims
 			);
-		} catch (Throwable _) {
+		} catch (Throwable t) {
+			WarpThread.LOGGER.warn("[WarpThread] Unihex cache reflection init failed: {}", t.toString());
 			return null;
 		}
 	}
@@ -157,28 +162,29 @@ public final class ClientUnihexCacheBridge {
 			CodepointMap<Object> map = createGlyphMap(h.glyphClass());
 			for (UnihexCacheCodec.CachedUnihexGlyph g : table.glyphs()) {
 				Object lineData = switch (g.kind()) {
-					case UnihexCacheCodec.KIND_BYTE_8 -> h.byteContentsCtor().newInstance((Object) g.rawBytes());
+					case UnihexCacheCodec.KIND_BYTE_8 -> h.byteContentsCtor().invoke((Object) g.rawBytes());
 					case UnihexCacheCodec.KIND_SHORT_16 -> {
 						short[] shorts = new short[16];
 						ByteBuffer.wrap(g.rawBytes()).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(shorts);
-						yield h.shortContentsCtor().newInstance((Object) shorts);
+						yield h.shortContentsCtor().invoke((Object) shorts);
 					}
 					case UnihexCacheCodec.KIND_INT_24, UnihexCacheCodec.KIND_INT_32 -> {
 						int[] ints = new int[16];
 						ByteBuffer.wrap(g.rawBytes()).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(ints);
 						int bitWidth = g.kind() == UnihexCacheCodec.KIND_INT_24 ? 24 : 32;
-						yield h.intContentsCtor().newInstance(ints, bitWidth);
+						yield h.intContentsCtor().invoke(ints, bitWidth);
 					}
 					default -> null;
 				};
 				if (lineData == null) {
 					return null;
 				}
-				Object glyph = h.glyphCtor().newInstance(lineData, g.left() & 0xFF, g.right() & 0xFF);
+				Object glyph = h.glyphCtor().invoke(lineData, g.left() & 0xFF, g.right() & 0xFF);
 				map.put(g.codepoint(), glyph);
 			}
-			return (GlyphProvider) h.providerCtor().newInstance(map);
-		} catch (Throwable _) {
+			return (GlyphProvider) h.providerCtor().invoke(map);
+		} catch (Throwable t) {
+			WarpThread.LOGGER.warn("[WarpThread] Unihex cache reconstruction failed: {}", t.toString());
 			return null;
 		}
 	}
@@ -208,22 +214,34 @@ public final class ClientUnihexCacheBridge {
 						failed[0] = true;
 						return;
 					}
-					Class<?> cls = contents.getClass();
-					if (cls == h.byteContentsClass()) {
-						byte[] bytes = ((byte[]) h.byteContentsArrField().get(contents)).clone();
+					if (!(contents instanceof UnihexProvider.LineData lineData)) {
+						failed[0] = true;
+						return;
+					}
+					int bitWidth = lineData.bitWidth();
+					if (bitWidth == 8) {
+						byte[] bytes = new byte[16];
+						for (int i = 0; i < 16; i++) {
+							bytes[i] = (byte) (lineData.line(i) >>> 24);
+						}
 						out.add(new UnihexCacheCodec.CachedUnihexGlyph(
 							cp, UnihexCacheCodec.KIND_BYTE_8, (byte) left, (byte) right, bytes
 						));
-					} else if (cls == h.shortContentsClass()) {
-						short[] shorts = (short[]) h.shortContentsArrField().get(contents);
+					} else if (bitWidth == 16) {
+						short[] shorts = new short[16];
+						for (int i = 0; i < 16; i++) {
+							shorts[i] = (short) (lineData.line(i) >>> 16);
+						}
 						byte[] raw = new byte[32];
 						ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(shorts);
 						out.add(new UnihexCacheCodec.CachedUnihexGlyph(
 							cp, UnihexCacheCodec.KIND_SHORT_16, (byte) left, (byte) right, raw
 						));
-					} else if (cls == h.intContentsClass()) {
-						int[] ints = (int[]) h.intContentsArrField().get(contents);
-						int bitWidth = h.intContentsBitWidthField().getInt(contents);
+					} else if (bitWidth == 24 || bitWidth == 32) {
+						int[] ints = new int[16];
+						for (int i = 0; i < 16; i++) {
+							ints[i] = lineData.line(i);
+						}
 						byte kind = bitWidth == 24 ? UnihexCacheCodec.KIND_INT_24 : UnihexCacheCodec.KIND_INT_32;
 						byte[] raw = new byte[64];
 						ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().put(ints);

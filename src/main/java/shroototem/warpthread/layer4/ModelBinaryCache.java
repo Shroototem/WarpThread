@@ -29,7 +29,7 @@ import shroototem.warpthread.layer0.MappedCacheFile;
 import shroototem.warpthread.layer0.ModpackFingerprint;
 
 public final class ModelBinaryCache implements AutoCloseable {
-	public static final int MAX_CACHED_MODELS = 50_000;
+	public static final int MAX_CACHED_MODELS = 250_000;
 	private static final int INDEX_HEADER_SIZE = 12;
 	private static final int INDEX_RECORD_SIZE = 20;
 	private static final long FLUSH_DEBOUNCE_MS = 2_000L;

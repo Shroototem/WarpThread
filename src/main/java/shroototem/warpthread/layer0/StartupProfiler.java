@@ -14,13 +14,20 @@ public final class StartupProfiler {
 	public record ReloadListenerTiming(String name, double prepareMs, double applyMs, double totalMs) {
 	}
 
+	public record InitPhaseTiming(String name, double millis) {
+	}
+
 	private static final int MAX_LISTENER_RECORDS = 256;
-	private static final int TOP_SLOWEST_LISTENERS = 8;
+	private static final int MAX_INIT_PHASE_RECORDS = 256;
+	private static final int TOP_SLOWEST_LISTENERS = 12;
+	private static final int TOP_SLOWEST_INIT_PHASES = 20;
 
 	private final ConcurrentHashMap<StartupPhase, PhaseRecord> records = new ConcurrentHashMap<>();
 	private final ConcurrentHashMap<StartupPhase, Double> directMillis = new ConcurrentHashMap<>();
 	private final ConcurrentLinkedQueue<ReloadListenerTiming> reloadListeners = new ConcurrentLinkedQueue<>();
+	private final ConcurrentLinkedQueue<InitPhaseTiming> initPhases = new ConcurrentLinkedQueue<>();
 	private final AtomicInteger listenerCount = new AtomicInteger(0);
+	private final AtomicInteger initPhaseCount = new AtomicInteger(0);
 	private final AtomicBoolean summaryLogged = new AtomicBoolean(false);
 
 	public void beginPhase(StartupPhase phase) {
@@ -64,6 +71,31 @@ public final class StartupProfiler {
 			Math.max(0.0, applyMs),
 			Math.max(0.0, totalMs)
 		));
+	}
+
+	public void recordInitPhase(String name, double millis) {
+		if (!Double.isFinite(millis) || millis < 0.0) {
+			return;
+		}
+		if (this.initPhaseCount.incrementAndGet() > MAX_INIT_PHASE_RECORDS) {
+			return;
+		}
+		String safeName = (name == null || name.isBlank()) ? "unknown" : name;
+		this.initPhases.add(new InitPhaseTiming(safeName, millis));
+	}
+
+	public List<InitPhaseTiming> topInitPhases(int limit) {
+		List<InitPhaseTiming> copy = new ArrayList<>();
+		for (InitPhaseTiming t : this.initPhases) {
+			if (t.millis() >= 50.0) {
+				copy.add(t);
+			}
+		}
+		copy.sort((a, b) -> Double.compare(b.millis(), a.millis()));
+		if (copy.size() > limit) {
+			return copy.subList(0, limit);
+		}
+		return copy;
 	}
 
 	public List<ReloadListenerTiming> topReloadListeners(int limit) {
@@ -124,6 +156,18 @@ public final class StartupProfiler {
 					isCompleted(phase) ? "" : " (in progress)"));
 			}
 		}
+		List<InitPhaseTiming> slowestInit = topInitPhases(TOP_SLOWEST_INIT_PHASES);
+		if (!slowestInit.isEmpty()) {
+			sb.append("--------------------------------------------------------------------------------\n");
+			sb.append("  Top Slowest Mod/Registry Init Phases:\n");
+			for (InitPhaseTiming t : slowestInit) {
+				sb.append(String.format(
+					Locale.ROOT,
+					"    %-42s : %7.1f ms%n",
+					shortenInitName(t.name()), t.millis()
+				));
+			}
+		}
 		List<ReloadListenerTiming> slowest = topReloadListeners(TOP_SLOWEST_LISTENERS);
 		if (!slowest.isEmpty()) {
 			sb.append("--------------------------------------------------------------------------------\n");
@@ -145,6 +189,13 @@ public final class StartupProfiler {
 		}
 		sb.append("================================================================================");
 		return sb.toString();
+	}
+
+	private static String shortenInitName(String name) {
+		if (name.length() <= 42) {
+			return name;
+		}
+		return name.substring(0, 39) + "...";
 	}
 
 	private static String shortenListenerName(String name) {

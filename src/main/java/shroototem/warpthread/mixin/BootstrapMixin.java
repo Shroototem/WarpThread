@@ -15,6 +15,7 @@ public abstract class BootstrapMixin {
 		WarpThreadRuntime.profiler().endPhaseOnce(StartupPhase.MAIN_PRE_BOOTSTRAP);
 		WarpThreadRuntime.profiler().beginPhaseOnce(StartupPhase.BOOTSTRAP);
 		WarpThreadRuntime.startDfuWarmupIfEnabled();
+		WarpThreadRuntime.startLayer2PreloadAsync();
 	}
 
 	@Inject(method = "bootStrap", at = @At("RETURN"))

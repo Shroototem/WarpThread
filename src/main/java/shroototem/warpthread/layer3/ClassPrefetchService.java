@@ -1,6 +1,8 @@
 package shroototem.warpthread.layer3;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -9,6 +11,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.concurrent.locks.LockSupport;
 import org.slf4j.Logger;
 import shroototem.warpthread.layer0.ArenaCacheManager;
 import shroototem.warpthread.layer0.LayerId;
@@ -16,7 +19,12 @@ import shroototem.warpthread.layer0.LayerState;
 import shroototem.warpthread.layer0.ModpackFingerprint;
 
 public final class ClassPrefetchService implements AutoCloseable {
-	public static final int MAX_RECORDED_CLASSES = 20_000;
+	public static final int MAX_RECORDED_CLASSES = 150_000;
+	/** Fewer new classes than this are not worth rewriting the list for. */
+	private static final int WORTHWHILE_CHANGE = 200;
+	private static final int MIN_CPUS_FOR_LINKING = 8;
+	private static final int LINK_WORKERS = 2;
+	private static final long LINK_WAIT_NANOS = 200_000L;
 
 	private final ArenaCacheManager cacheManager;
 	private final ModpackFingerprint fingerprint;
@@ -24,7 +32,7 @@ public final class ClassPrefetchService implements AutoCloseable {
 	private final Logger logger;
 	private final int workerThreads;
 
-	private final AtomicBoolean recording = new AtomicBoolean(false);
+	private final AtomicBoolean recording = new AtomicBoolean(true);
 	private final AtomicBoolean cancelled = new AtomicBoolean(false);
 	private final AtomicBoolean flushed = new AtomicBoolean(false);
 	private final AtomicBoolean prefetchStarted = new AtomicBoolean(false);
@@ -34,6 +42,10 @@ public final class ClassPrefetchService implements AutoCloseable {
 	private final ConcurrentLinkedQueue<String> recordedOrder = new ConcurrentLinkedQueue<>();
 	private final AtomicInteger recordedCount = new AtomicInteger(0);
 	private final List<Thread> workers = new ArrayList<>();
+	/** The listed classes that are loaded, or could not be. */
+	private final Set<String> handled = ConcurrentHashMap.newKeySet();
+	/** The listed classes that no installed mod has any more. */
+	private final Set<String> gone = ConcurrentHashMap.newKeySet();
 
 	private final LongAdder prefetchedCount = new LongAdder();
 	private final LongAdder failedCount = new LongAdder();
@@ -53,9 +65,6 @@ public final class ClassPrefetchService implements AutoCloseable {
 		this.logger = logger;
 		this.workerThreads = workerThreads;
 		this.cachedClassOrder = cachedClassOrder;
-		if (cachedClassOrder == null) {
-			this.recording.set(true);
-		}
 	}
 
 	public static ClassPrefetchService initialize(
@@ -73,7 +82,7 @@ public final class ClassPrefetchService implements AutoCloseable {
 			logger.info("[WarpThread] Layer 3 Class Prefetch auto-disabled: {}", guard.disableReason());
 			return null;
 		}
-		Optional<List<String>> cached = ClassOrderCache.read(cacheManager, fingerprint);
+		Optional<List<String>> cached = ClassOrderCache.read(cacheManager);
 		return new ClassPrefetchService(
 			cacheManager,
 			fingerprint,
@@ -201,15 +210,21 @@ public final class ClassPrefetchService implements AutoCloseable {
 						int idx = (lead + step) % size;
 						String name = classes.get(idx);
 						if (!isAllowedForPrefetch(name)) {
+							this.handled.add(name);
 							continue;
 						}
 						try {
 							// initialize=false strictly avoids executing <clinit> on background threads.
 							Class.forName(name, false, targetClassLoader);
 							this.prefetchedCount.increment();
+						} catch (ClassNotFoundException _) {
+							this.gone.add(name);
+							this.failedCount.increment();
 						} catch (Throwable _) {
+							// Whoever really needs the class gets the same error again.
 							this.failedCount.increment();
 						}
+						this.handled.add(name);
 					}
 				}, "WarpThread-Prefetch-" + (i + 1));
 				worker.setDaemon(true);
@@ -217,7 +232,57 @@ public final class ClassPrefetchService implements AutoCloseable {
 				this.workers.add(worker);
 				worker.start();
 			}
+			if (Runtime.getRuntime().availableProcessors() >= MIN_CPUS_FOR_LINKING) {
+				AtomicInteger linkCursor = new AtomicInteger(0);
+				for (int i = 0; i < LINK_WORKERS; i++) {
+					Thread worker = new Thread(() -> linkAll(classes, linkCursor, targetClassLoader), "WarpThread-ClassLink-" + (i + 1));
+					worker.setDaemon(true);
+					worker.setPriority(Math.max(Thread.MIN_PRIORITY, Thread.NORM_PRIORITY - 1));
+					this.workers.add(worker);
+					worker.start();
+				}
+			}
 		}
+	}
+
+	/** Java also has to check every class before its first use. This does it for the loaded ones, in the same order. */
+	private void linkAll(List<String> classes, AtomicInteger cursor, ClassLoader targetClassLoader) {
+		for (int i = cursor.getAndIncrement(); i < classes.size(); i = cursor.getAndIncrement()) {
+			String name = classes.get(i);
+			while (!this.handled.contains(name) && !this.cancelled.get()) {
+				LockSupport.parkNanos(LINK_WAIT_NANOS);
+			}
+			if (this.cancelled.get()) {
+				return;
+			}
+			if (this.gone.contains(name) || !isAllowedForPrefetch(name)) {
+				continue;
+			}
+			try {
+				// Asking for the constructors links the class but does not initialize it.
+				Class.forName(name, false, targetClassLoader).getConstructors();
+			} catch (Throwable _) {
+				// Whoever really needs the class gets the same error again.
+			}
+		}
+	}
+
+	/**
+	 * Merges what this start loaded into the list of an earlier one.
+	 *
+	 * @param gone classes of the earlier list that do not exist any more
+	 * @return the new list, or empty if the old one is still good
+	 */
+	static Optional<List<String>> updatedOrder(Collection<String> previous, Collection<String> gone, Collection<String> loaded) {
+		Set<String> merged = new LinkedHashSet<>(previous);
+		boolean shorter = merged.removeAll(gone);
+		int before = merged.size();
+		merged.addAll(loaded);
+		int added = merged.size() - before;
+		if (!shorter && (added == 0 || !previous.isEmpty() && added < WORTHWHILE_CHANGE)) {
+			return Optional.empty();
+		}
+		return Optional.of(new ArrayList<>(merged));
 	}
 
 	public static PrefetchOutcome prefetchForTest(List<String> classes, ClassLoader targetClassLoader, int threadCount) {
@@ -260,12 +325,14 @@ public final class ClassPrefetchService implements AutoCloseable {
 	public void onBootReady() {
 		this.cancelled.set(true);
 		if (this.recording.compareAndSet(true, false) && this.flushed.compareAndSet(false, true)) {
-			List<String> snapshot = new ArrayList<>(this.recordedOrder);
-			if (snapshot.isEmpty()) {
-				return;
-			}
 			Thread writer = new Thread(() -> {
 				try {
+					List<String> snapshot = updatedOrder(
+						this.cachedClassOrder == null ? List.of() : this.cachedClassOrder, this.gone, this.recordedOrder
+					).orElse(null);
+					if (snapshot == null) {
+						return;
+					}
 					ClassOrderCache.write(this.cacheManager, this.fingerprint, snapshot);
 					this.logger.info("[WarpThread] Layer 3 saved class_order.bin ({} classes).", snapshot.size());
 				} catch (Throwable t) {

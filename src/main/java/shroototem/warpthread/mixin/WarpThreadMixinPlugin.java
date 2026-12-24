@@ -5,12 +5,14 @@ import java.util.Set;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
+import shroototem.warpthread.layer0.ClassMemoryHeadroom;
 
 public final class WarpThreadMixinPlugin implements IMixinConfigPlugin {
 	private static final String MOD_NIO_PACK_CLASS = "net/fabricmc/fabric/impl/resource/pack/ModNioPackResources.class";
 
 	@Override
 	public void onLoad(String mixinPackage) {
+		ClassMemoryHeadroom.start();
 	}
 
 	@Override

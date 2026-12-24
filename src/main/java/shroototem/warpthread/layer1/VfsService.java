@@ -7,6 +7,7 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -29,7 +30,8 @@ import shroototem.warpthread.layer0.MappedCacheFile;
 import shroototem.warpthread.layer0.ModpackFingerprint;
 
 public final class VfsService implements AutoCloseable {
-	private static final int DEFAULT_MAX_OPEN_CHANNELS = 128;
+	private static final int DEFAULT_MAX_OPEN_CHANNELS = 256;
+	private static final ListingCache.Listing EMPTY_LISTING = new ListingCache.Listing(true, List.of(), List.of());
 	private static final long MAX_BUFFERED_STORED_BYTES = 1024L * 1024L;
 	private static final long MAX_BUFFERED_DEFLATED_BYTES = 2L * 1024L * 1024L;
 
@@ -37,6 +39,7 @@ public final class VfsService implements AutoCloseable {
 	private final HotAssetBlob hotAssetBlob;
 	private final ArchiveChannelPool channelPool;
 	private final LayerState layerState;
+	private final ListingCache listings = new ListingCache(this::buildListing);
 	private final Set<Integer> invalidatedArchives = ConcurrentHashMap.newKeySet();
 
 	private final LongAdder vfsLookupHits = new LongAdder();
@@ -157,6 +160,16 @@ public final class VfsService implements AutoCloseable {
 		return valid == null ? Set.of() : Collections.unmodifiableSet(valid);
 	}
 
+	/** Finds the resource pack namespaces of all archives, which the first resource reload asks for one by one. */
+	public void prepareNamespaces() {
+		String prefixDir = buildPackPrefixDir("", PackType.CLIENT_RESOURCES);
+		for (int archive = 0; archive < this.index.archiveCount(); archive++) {
+			if (isArchiveActive(archive)) {
+				this.index.getNamespaces(archive, prefixDir);
+			}
+		}
+	}
+
 	/**
 	 * Returns:
 	 *   - {@code null} when Layer 1 cannot serve this archive or entry (caller must fall back to vanilla).
@@ -204,25 +217,7 @@ public final class VfsService implements AutoCloseable {
 			searchPrefix = trimmed.isEmpty() ? nsPrefix : nsPrefix + trimmed + "/";
 		}
 
-		List<VfsEntry> entries = this.index.listByPrefix(archiveId, searchPrefix);
-		// Ensure every matching entry is directly readable before committing output to prevent partial fallback.
-		for (VfsEntry entry : entries) {
-			if (!entry.isDirectReadable()) {
-				return false;
-			}
-		}
-
-		this.vfsListCalls.increment();
-		int nsPrefixLen = nsPrefix.length();
-		for (VfsEntry entry : entries) {
-			String relative = entry.path().substring(nsPrefixLen);
-			Identifier id = Identifier.tryBuild(namespace, relative);
-			if (id != null) {
-				VfsEntry captured = entry;
-				output.accept(id, () -> openStream(captured));
-			}
-		}
-		return true;
+		return list(archiveId, namespace, nsPrefix, searchPrefix, output);
 	}
 
 	/**
@@ -244,24 +239,57 @@ public final class VfsService implements AutoCloseable {
 		String trimmed = trimSlashes(PathNormalization.normalizeZipEntryPath(path));
 		String searchPrefix = trimmed.isEmpty() ? nsPrefix : nsPrefix + trimmed + "/";
 
-		List<VfsEntry> entries = this.index.listByPrefix(archiveId, searchPrefix);
-		for (VfsEntry entry : entries) {
-			if (!entry.isDirectReadable()) {
-				return false;
-			}
-		}
+		return list(archiveId, namespace, nsPrefix, searchPrefix, output);
+	}
 
+	private boolean list(int archiveId, String namespace, String nsPrefix, String searchPrefix, PackResources.ResourceOutput output) {
+		ListingCache.Listing listing = this.listings.get(new ListingCache.Question(archiveId, namespace, nsPrefix, searchPrefix));
+		if (!listing.readable()) {
+			return false;
+		}
 		this.vfsListCalls.increment();
-		int nsPrefixLen = nsPrefix.length();
-		for (VfsEntry entry : entries) {
-			String relative = entry.path().substring(nsPrefixLen);
-			Identifier id = Identifier.tryBuild(namespace, relative);
-			if (id != null) {
-				VfsEntry captured = entry;
-				output.accept(id, () -> openStream(captured));
-			}
+		List<Identifier> ids = listing.ids();
+		for (int i = 0; i < ids.size(); i++) {
+			output.accept(ids.get(i), listing.suppliers().get(i));
 		}
 		return true;
+	}
+
+	private ListingCache.Listing buildListing(ListingCache.Question question) {
+		List<VfsEntry> entries = this.index.listByPrefix(question.archiveId(), question.searchPrefix());
+		// Every entry has to be directly readable, or the game has to do the whole listing itself.
+		for (VfsEntry entry : entries) {
+			if (!entry.isDirectReadable()) {
+				return new ListingCache.Listing(false, List.of(), List.of());
+			}
+		}
+		if (entries.isEmpty()) {
+			return EMPTY_LISTING;
+		}
+		int nsPrefixLen = question.namespacePrefix().length();
+		List<Identifier> ids = new ArrayList<>(entries.size());
+		List<IoSupplier<InputStream>> suppliers = new ArrayList<>(entries.size());
+		for (VfsEntry entry : entries) {
+			Identifier id = Identifier.tryBuild(question.namespace(), entry.path().substring(nsPrefixLen));
+			if (id != null) {
+				ids.add(id);
+				suppliers.add(() -> openStream(entry));
+			}
+		}
+		return new ListingCache.Listing(true, ids, suppliers);
+	}
+
+	/** Builds the large listings of an earlier start in the background. */
+	public void prepareListings(Path file) {
+		this.listings.prepare(ListingCache.read(file), Math.clamp(Runtime.getRuntime().availableProcessors() / 4, 1, 4));
+	}
+
+	/** Frees the listings and remembers which ones were needed. */
+	public void finishListings(Path file) throws IOException {
+		List<String> questions = this.listings.stop();
+		if (!questions.isEmpty() && !Set.copyOf(questions).equals(Set.copyOf(ListingCache.read(file)))) {
+			ListingCache.write(file, questions);
+		}
 	}
 
 	public InputStream openStream(VfsEntry entry) throws IOException {

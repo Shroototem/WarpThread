@@ -70,59 +70,97 @@ public final class VfsIndexBuilder {
 		List<ArchiveRecordData> archiveRecords = new ArrayList<>(scannedArchives.size());
 		ByteArrayOutputStream stringPool = new ByteArrayOutputStream(Math.max(4096, scannedArchives.size() * 256));
 
+		int totalEntryCount = 0;
+		for (ScannedArchive scanned : scannedArchives) {
+			totalEntryCount += scanned.entries().size();
+		}
+		int[] archiveStartEntryIdx = new int[scannedArchives.size()];
+		int[] hotOffsets = new int[totalEntryCount];
+		java.util.Arrays.fill(hotOffsets, -1);
+		int[] hotLengths = new int[totalEntryCount];
+
+		// Collect archive records, string pool, and entry metadata in deterministic order.
+		int runningIdx = 0;
+		for (int archiveId = 0; archiveId < scannedArchives.size(); archiveId++) {
+			ScannedArchive scanned = scannedArchives.get(archiveId);
+			archiveStartEntryIdx[archiveId] = runningIdx;
+			byte[] keyBytes = scanned.target().canonicalKey().getBytes(StandardCharsets.UTF_8);
+			int keyOffset = stringPool.size();
+			stringPool.write(keyBytes, 0, keyBytes.length);
+			archiveRecords.add(new ArchiveRecordData(
+				keyOffset,
+				keyBytes.length,
+				scanned.target().fileSize(),
+				scanned.target().lastModifiedMillis()
+			));
+			for (ZipArchiveScanner.ScannedEntry entry : scanned.entries()) {
+				byte[] pathBytes = entry.normalizedPath().getBytes(StandardCharsets.UTF_8);
+				int pathOffset = stringPool.size();
+				stringPool.write(pathBytes, 0, pathBytes.length);
+				int storedMethod = entry.supported() ? entry.compressionMethod() : -1;
+				allEntries.add(new EntryRecordData(
+					archiveId,
+					pathOffset,
+					pathBytes.length,
+					storedMethod,
+					entry.dataOffset(),
+					entry.compressedSize(),
+					entry.uncompressedSize(),
+					-1,
+					0
+				));
+				runningIdx++;
+			}
+		}
+
 		cacheManager.writeCacheFileAtomically(ArenaCacheManager.HOT_ASSETS_FILE, hotChannel -> {
 			// Reserve 40-byte header; fill at the end after CRC32 is known.
 			hotChannel.position(BinaryHeader.SIZE);
 			long hotOffset = 0L;
+			ByteBuffer hotWriteBuf = ByteBuffer.allocate(256 * 1024);
+			Inflater reusableInflater = new Inflater(true);
 
-			for (int archiveId = 0; archiveId < scannedArchives.size(); archiveId++) {
-				ScannedArchive scanned = scannedArchives.get(archiveId);
-				byte[] keyBytes = scanned.target().canonicalKey().getBytes(StandardCharsets.UTF_8);
-				int keyOffset = stringPool.size();
-				stringPool.write(keyBytes, 0, keyBytes.length);
-				archiveRecords.add(new ArchiveRecordData(
-					keyOffset,
-					keyBytes.length,
-					scanned.target().fileSize(),
-					scanned.target().lastModifiedMillis()
-				));
-
-				try (FileChannel archiveChannel = openArchiveForHotPack(scanned)) {
-					for (ZipArchiveScanner.ScannedEntry entry : scanned.entries()) {
-						int hotBlobOffset = -1;
-						int hotBlobLength = 0;
-
-						if (archiveChannel != null
-							&& HotAssetBlob.isHotCandidate(entry.normalizedPath(), entry.uncompressedSize(), entry.supported())
-							&& hotOffset + entry.uncompressedSize() <= HotAssetBlob.MAX_HOT_BLOB_BYTES) {
-							byte[] inflated = tryExtractHotBytes(archiveChannel, entry);
-							if (inflated != null && inflated.length == (int) entry.uncompressedSize()) {
-								hotBlobOffset = (int) hotOffset;
-								hotBlobLength = inflated.length;
-								AtomicFileIO.writeFully(hotChannel, ByteBuffer.wrap(inflated));
-								hotCrc.update(inflated, 0, inflated.length);
-								hotOffset += inflated.length;
-								hotAssetCount[0]++;
+			try {
+				// Pass 1: client-priority assets (pack.mcmeta, assets/**) first so server data/ never crowds them out.
+				// Pass 2: remaining hot JSON/mcmeta (data/** etc.) if capacity remains.
+				for (int pass = 0; pass < 2 && hotOffset < HotAssetBlob.MAX_HOT_BLOB_BYTES; pass++) {
+					boolean clientPriorityPass = (pass == 0);
+					for (int archiveId = 0; archiveId < scannedArchives.size() && hotOffset < HotAssetBlob.MAX_HOT_BLOB_BYTES; archiveId++) {
+						ScannedArchive scanned = scannedArchives.get(archiveId);
+						int baseIdx = archiveStartEntryIdx[archiveId];
+						try (FileChannel archiveChannel = openArchiveForHotPack(scanned, clientPriorityPass)) {
+							if (archiveChannel == null) {
+								continue;
+							}
+							List<ZipArchiveScanner.ScannedEntry> entries = scanned.entries();
+							for (int i = 0; i < entries.size(); i++) {
+								if (hotOffset >= HotAssetBlob.MAX_HOT_BLOB_BYTES) {
+									break;
+								}
+								ZipArchiveScanner.ScannedEntry entry = entries.get(i);
+								if (!isHotCandidateForPass(entry, clientPriorityPass)) {
+									continue;
+								}
+								if (hotOffset + entry.uncompressedSize() > HotAssetBlob.MAX_HOT_BLOB_BYTES) {
+									continue;
+								}
+								byte[] inflated = tryExtractHotBytes(archiveChannel, entry, reusableInflater);
+								if (inflated != null && inflated.length == (int) entry.uncompressedSize()) {
+									int entryIdx = baseIdx + i;
+									hotOffsets[entryIdx] = (int) hotOffset;
+									hotLengths[entryIdx] = inflated.length;
+									writeBuffered(hotChannel, hotWriteBuf, inflated);
+									hotCrc.update(inflated, 0, inflated.length);
+									hotOffset += inflated.length;
+									hotAssetCount[0]++;
+								}
 							}
 						}
-
-						byte[] pathBytes = entry.normalizedPath().getBytes(StandardCharsets.UTF_8);
-						int pathOffset = stringPool.size();
-						stringPool.write(pathBytes, 0, pathBytes.length);
-						int storedMethod = entry.supported() ? entry.compressionMethod() : -1;
-						allEntries.add(new EntryRecordData(
-							archiveId,
-							pathOffset,
-							pathBytes.length,
-							storedMethod,
-							entry.dataOffset(),
-							entry.compressedSize(),
-							entry.uncompressedSize(),
-							hotBlobOffset,
-							hotBlobLength
-						));
 					}
 				}
+				flushBuffer(hotChannel, hotWriteBuf);
+			} finally {
+				reusableInflater.end();
 			}
 
 			hotBytesWritten[0] = hotOffset;
@@ -140,6 +178,23 @@ public final class VfsIndexBuilder {
 			headerBuf.flip();
 			AtomicFileIO.writeFullyAt(hotChannel, headerBuf, 0L);
 		});
+
+		for (int i = 0; i < allEntries.size(); i++) {
+			if (hotOffsets[i] >= 0) {
+				EntryRecordData e = allEntries.get(i);
+				allEntries.set(i, new EntryRecordData(
+					e.archiveId(),
+					e.pathOffset(),
+					e.pathLen(),
+					e.compressionMethod(),
+					e.dataOffset(),
+					e.compressedSize(),
+					e.uncompressedSize(),
+					hotOffsets[i],
+					hotLengths[i]
+				));
+			}
+		}
 
 		byte[] poolBytes = stringPool.toByteArray();
 		int archiveCount = archiveRecords.size();
@@ -233,10 +288,15 @@ public final class VfsIndexBuilder {
 		AtomicFileIO.writeFully(channel, buffer);
 	}
 
-	private static FileChannel openArchiveForHotPack(ScannedArchive scanned) {
+	private static boolean isHotCandidateForPass(ZipArchiveScanner.ScannedEntry entry, boolean clientPriorityPass) {
+		return HotAssetBlob.isHotCandidate(entry.normalizedPath(), entry.uncompressedSize(), entry.supported())
+			&& HotAssetBlob.isClientPriorityHotPath(entry.normalizedPath()) == clientPriorityPass;
+	}
+
+	private static FileChannel openArchiveForHotPack(ScannedArchive scanned, boolean clientPriorityPass) {
 		boolean anyHot = false;
 		for (ZipArchiveScanner.ScannedEntry entry : scanned.entries()) {
-			if (HotAssetBlob.isHotCandidate(entry.normalizedPath(), entry.uncompressedSize(), entry.supported())) {
+			if (isHotCandidateForPass(entry, clientPriorityPass)) {
 				anyHot = true;
 				break;
 			}
@@ -251,7 +311,26 @@ public final class VfsIndexBuilder {
 		}
 	}
 
-	private static byte[] tryExtractHotBytes(FileChannel channel, ZipArchiveScanner.ScannedEntry entry) {
+	private static void writeBuffered(FileChannel channel, ByteBuffer buf, byte[] data) throws IOException {
+		if (data.length > buf.remaining()) {
+			flushBuffer(channel, buf);
+		}
+		if (data.length >= buf.capacity()) {
+			AtomicFileIO.writeFully(channel, ByteBuffer.wrap(data));
+		} else {
+			buf.put(data);
+		}
+	}
+
+	private static void flushBuffer(FileChannel channel, ByteBuffer buf) throws IOException {
+		if (buf.position() > 0) {
+			buf.flip();
+			AtomicFileIO.writeFully(channel, buf);
+			buf.clear();
+		}
+	}
+
+	private static byte[] tryExtractHotBytes(FileChannel channel, ZipArchiveScanner.ScannedEntry entry, Inflater inflater) {
 		int expectedLen = (int) entry.uncompressedSize();
 		try {
 			if (entry.compressionMethod() == 0) {
@@ -270,7 +349,7 @@ public final class VfsIndexBuilder {
 				// Extra trailing 0 dummy byte required by Inflater(true) nowrap mode.
 				byte[] compBuf = new byte[compLen + 1];
 				ZipArchiveScanner.readFullyAt(channel, ByteBuffer.wrap(compBuf, 0, compLen), entry.dataOffset());
-				Inflater inflater = new Inflater(true);
+				inflater.reset();
 				try {
 					inflater.setInput(compBuf, 0, compBuf.length);
 					byte[] out = new byte[expectedLen];
@@ -288,8 +367,6 @@ public final class VfsIndexBuilder {
 					return total == expectedLen ? out : null;
 				} catch (DataFormatException _) {
 					return null;
-				} finally {
-					inflater.end();
 				}
 			}
 		} catch (IOException _) {
@@ -376,7 +453,7 @@ public final class VfsIndexBuilder {
 		if (targets.isEmpty()) {
 			return List.of();
 		}
-		int threads = Math.min(4, Math.max(1, Runtime.getRuntime().availableProcessors()));
+		int threads = Math.min(8, Math.max(1, Runtime.getRuntime().availableProcessors() - 2));
 		if (threads == 1 || targets.size() < 4) {
 			List<ScannedArchive> results = new ArrayList<>(targets.size());
 			for (ArchiveTarget target : targets) {

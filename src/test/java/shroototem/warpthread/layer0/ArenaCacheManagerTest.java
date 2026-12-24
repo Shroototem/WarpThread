@@ -15,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -22,6 +23,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import shroototem.warpthread.layer3.ClassOrderCache;
 
 class ArenaCacheManagerTest {
 	private static final ModpackFingerprint FP = new ModpackFingerprint(0x1122334455667788L, 0x99AABBCCDDEEFF00L);
@@ -55,6 +57,23 @@ class ArenaCacheManagerTest {
 			assertFalse(remapped.isOpen());
 			assertDoesNotThrow(() -> Files.delete(manager.resolve("sample.bin")));
 			assertFalse(Files.exists(manager.resolve("sample.bin")));
+		}
+	}
+
+	@Test
+	void modChangeKeepsOnlyWhatNeedNotMatch() throws IOException {
+		try (ArenaCacheManager manager = new ArenaCacheManager(this.tempDir.resolve("cache"))) {
+			ClassOrderCache.write(manager, FP, List.of("some.mod.Thing"));
+			manager.writeBytesAtomically(ArenaCacheManager.VFS_INDEX_FILE, new byte[8]);
+			manager.writeBytesAtomically(ArenaCacheManager.LISTINGS_FILE, new byte[8]);
+			manager.writeBytesAtomically("atlas_x.bin", new byte[8]);
+
+			manager.invalidateAfterModChange();
+
+			assertEquals(Optional.of(List.of("some.mod.Thing")), ClassOrderCache.read(manager));
+			assertFalse(Files.exists(manager.resolve(ArenaCacheManager.VFS_INDEX_FILE)));
+			assertFalse(Files.exists(manager.resolve(ArenaCacheManager.LISTINGS_FILE)));
+			assertFalse(Files.exists(manager.resolve("atlas_x.bin")));
 		}
 	}
 

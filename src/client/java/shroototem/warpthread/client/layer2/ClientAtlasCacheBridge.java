@@ -27,6 +27,7 @@ import net.minecraft.client.resources.metadata.texture.TextureMetadataSection;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackResources;
 import net.minecraft.server.packs.resources.ResourceManager;
+import org.lwjgl.system.MemoryUtil;
 import shroototem.warpthread.WarpThread;
 import shroototem.warpthread.client.mixin.AnimatedTextureAccessor;
 import shroototem.warpthread.client.mixin.FrameInfoAccessor;
@@ -44,12 +45,21 @@ public final class ClientAtlasCacheBridge {
 		return CACHED_TRANSPARENCY.get();
 	}
 
+	static void setCachedTransparencyOverride(Transparency transparency) {
+		CACHED_TRANSPARENCY.set(transparency);
+	}
+
+	static void clearCachedTransparencyOverride() {
+		CACHED_TRANSPARENCY.remove();
+	}
+
 	private static Field resolveAnimatedTextureField() {
 		try {
 			Field field = SpriteContents.class.getDeclaredField("animatedTexture");
 			field.setAccessible(true);
 			return field;
-		} catch (ReflectiveOperationException e) {
+		} catch (Throwable t) {
+			WarpThread.LOGGER.warn("[WarpThread] Failed to resolve SpriteContents.animatedTexture: {}", t.toString());
 			return null;
 		}
 	}
@@ -92,10 +102,21 @@ public final class ClientAtlasCacheBridge {
 		if (prep == null || prep.regions() == null || prep.regions().isEmpty() || ANIMATED_TEXTURE_FIELD == null) {
 			return null;
 		}
-		List<AtlasCacheData.CachedSpriteData> cachedSprites = new ArrayList<>(prep.regions().size());
+		// Fast zero-allocation pre-validation pass before copying any pixel buffers.
+		int expectedMips = prep.mipLevel() + 1;
 		for (Map.Entry<Identifier, TextureAtlasSprite> entry : prep.regions().entrySet()) {
 			TextureAtlasSprite sprite = entry.getValue();
+			if (sprite.getClass() != TextureAtlasSprite.class) {
+				WarpThread.LOGGER.info("[WarpThread] Skipping atlas cache for {} (sprite {} has custom class {}).",
+					atlasLocation, entry.getKey(), sprite.getClass().getName());
+				return null;
+			}
 			SpriteContents contents = sprite.contents();
+			if (contents.getClass() != SpriteContents.class) {
+				WarpThread.LOGGER.info("[WarpThread] Skipping atlas cache for {} (sprite {} has custom contents class {}).",
+					atlasLocation, entry.getKey(), contents.getClass().getName());
+				return null;
+			}
 			if (!(contents instanceof WarpThreadSpriteContentsBridge bridge)) {
 				WarpThread.LOGGER.info("[WarpThread] Skipping atlas cache for {} (sprite {} missing WarpThread bridge).",
 					atlasLocation, entry.getKey());
@@ -107,13 +128,11 @@ public final class ClientAtlasCacheBridge {
 				return null;
 			}
 			NativeImage[] mips = bridge.warpthread$getByMipLevel();
-			if (mips == null || mips.length != prep.mipLevel() + 1) {
+			if (mips == null || mips.length != expectedMips) {
 				WarpThread.LOGGER.info("[WarpThread] Skipping atlas cache for {} (sprite {} mipCount={} != expected {}).",
-					atlasLocation, entry.getKey(), mips == null ? "null" : mips.length, prep.mipLevel() + 1);
+					atlasLocation, entry.getKey(), mips == null ? "null" : mips.length, expectedMips);
 				return null;
 			}
-
-			byte[][] mipBytes = new byte[mips.length][];
 			for (int level = 0; level < mips.length; level++) {
 				NativeImage img = mips[level];
 				if (img == null || img.isClosed() || img.format() != NativeImage.Format.RGBA) {
@@ -121,8 +140,20 @@ public final class ClientAtlasCacheBridge {
 						atlasLocation, entry.getKey(), level);
 					return null;
 				}
-				ByteBuffer src = img.getPixelBytes().duplicate();
-				src.clear();
+			}
+		}
+
+		List<AtlasCacheData.CachedSpriteData> cachedSprites = new ArrayList<>(prep.regions().size());
+		for (Map.Entry<Identifier, TextureAtlasSprite> entry : prep.regions().entrySet()) {
+			TextureAtlasSprite sprite = entry.getValue();
+			SpriteContents contents = sprite.contents();
+			WarpThreadSpriteContentsBridge bridge = (WarpThreadSpriteContentsBridge) contents;
+			NativeImage[] mips = bridge.warpthread$getByMipLevel();
+
+			byte[][] mipBytes = new byte[mips.length][];
+			for (int level = 0; level < mips.length; level++) {
+				NativeImage img = mips[level];
+				ByteBuffer src = MemoryUtil.memByteBuffer(img.getPointer(), img.getWidth() * img.getHeight() * 4);
 				byte[] copy = new byte[src.remaining()];
 				src.get(copy);
 				mipBytes[level] = copy;
@@ -182,7 +213,7 @@ public final class ClientAtlasCacheBridge {
 						NativeImage img = new NativeImage(NativeImage.Format.RGBA, w, h, false);
 						mipImages[level] = img;
 						allocated++;
-						ByteBuffer dst = img.getPixelBytes();
+						ByteBuffer dst = MemoryUtil.memByteBuffer(img.getPointer(), w * h * 4);
 						if (dst.capacity() != mipRgba[level].length) {
 							throw new IllegalStateException("Mip pixel buffer size mismatch for " + spriteId + " level " + level);
 						}
@@ -269,7 +300,18 @@ public final class ClientAtlasCacheBridge {
 		);
 	}
 
-	private static AtlasCacheData.CachedAnimationData extractAnimation(SpriteContents contents) {
+	static Object getAnimatedTexture(SpriteContents contents) {
+		if (contents == null || ANIMATED_TEXTURE_FIELD == null) {
+			return null;
+		}
+		try {
+			return ANIMATED_TEXTURE_FIELD.get(contents);
+		} catch (Throwable _) {
+			return null;
+		}
+	}
+
+	static AtlasCacheData.CachedAnimationData extractAnimation(SpriteContents contents) {
 		try {
 			Object animObj = ANIMATED_TEXTURE_FIELD.get(contents);
 			if (animObj == null) {

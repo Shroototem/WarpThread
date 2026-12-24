@@ -12,14 +12,20 @@
 		"SpriteContentsMixin",
 		"TextureAtlasSpriteAccessor",
 		"SpriteLoaderMixin",
-		"LoadingOverlayMixin",
 		"SimpleCachedUnbakedRootAccessor",
 		"SingleVariantAccessor",
 		"ModelBakeryMixin",
 		"LoadedBlockModelsMixin",
 		"MainMixin",
 		"GameNarratorMixin",
-		"UnihexProviderDefinitionMixin"
+		"UnihexProviderDefinitionMixin",
+		"GlxMixin",
+		"ClientReloadMixin",
+		"LanguageMixin",
+		"ClientLanguageMixin",
+		"SpriteSourceListMixin",
+		"StitcherMixin",
+		"TextureAtlasMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

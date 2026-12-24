@@ -64,14 +64,12 @@ class ClassPrefetchTest {
 
 		try (ArenaCacheManager manager = new ArenaCacheManager(cacheDir)) {
 			ClassOrderCache.write(manager, FP, input);
-			Optional<List<String>> loaded = ClassOrderCache.read(manager, FP);
+			Optional<List<String>> loaded = ClassOrderCache.read(manager);
 			assertTrue(loaded.isPresent());
 			assertEquals(
 				List.of("net.minecraft.world.level.block.Blocks", "com.example.mod.Feature"),
 				loaded.get()
 			);
-			assertTrue(ClassOrderCache.read(manager, new ModpackFingerprint(0L, 1L)).isEmpty());
-
 			assertTrue(manager.deleteCacheFile(ArenaCacheManager.CLASS_ORDER_FILE));
 			assertFalse(Files.exists(manager.resolve(ArenaCacheManager.CLASS_ORDER_FILE)));
 		}
@@ -120,5 +118,16 @@ class ClassPrefetchTest {
 				service.close();
 			}
 		}
+	}
+
+	@Test
+	void keptListOnlyChangesWhenItPaysOff() {
+		List<String> old = List.of("a.A", "a.B", "a.C");
+		assertTrue(ClassPrefetchService.updatedOrder(old, Set.of(), List.of("a.B", "a.New")).isEmpty());
+		assertEquals(
+			Optional.of(List.of("a.A", "a.C", "a.New")),
+			ClassPrefetchService.updatedOrder(old, Set.of("a.B"), List.of("a.C", "a.New"))
+		);
+		assertEquals(Optional.of(List.of("a.A")), ClassPrefetchService.updatedOrder(List.of(), Set.of(), List.of("a.A")));
 	}
 }

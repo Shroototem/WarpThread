@@ -15,7 +15,21 @@
 		"LevelStorageSourceMixin",
 		"BootstrapMixin",
 		"VanillaPackResourcesMixin",
-		"SimpleReloadInstanceMixin"
+		"SimpleReloadInstanceMixin",
+		"MultiPackResourceManagerMixin",
+		"FileToIdConverterMixin",
+		"CrashReportMixin",
+		"SystemReportMixin",
+		"BlockMixin",
+		"BitSetDiscreteVoxelShapeMixin",
+		"VoxelShapeMixin",
+		"VoxelShapeAccessor",
+		"ShapesInvoker",
+		"CubeVoxelShapeInvoker",
+		"ArrayVoxelShapeInvoker",
+		"StateDefinitionMixin",
+		"StateNeighborsMixin",
+		"StateHolderInvoker"
 	],
 	"injectors": {
 		"defaultRequire": 1

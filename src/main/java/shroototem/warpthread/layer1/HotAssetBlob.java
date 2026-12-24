@@ -10,7 +10,7 @@ import shroototem.warpthread.layer0.ModpackFingerprint;
 
 public final class HotAssetBlob implements AutoCloseable {
 	public static final int MAX_HOT_ENTRY_SIZE = 32 * 1024;
-	public static final long MAX_HOT_BLOB_BYTES = 64L * 1024L * 1024L;
+	public static final long MAX_HOT_BLOB_BYTES = 128L * 1024L * 1024L;
 
 	private final MappedCacheFile mappedFile;
 	private final long payloadSize;
@@ -26,6 +26,11 @@ public final class HotAssetBlob implements AutoCloseable {
 		}
 		String lower = normalizedPath.toLowerCase(Locale.ROOT);
 		return lower.endsWith(".json") || lower.endsWith(".mcmeta");
+	}
+
+	public static boolean isClientPriorityHotPath(String normalizedPath) {
+		String lower = normalizedPath.toLowerCase(Locale.ROOT);
+		return lower.equals("pack.mcmeta") || lower.startsWith("assets/") || lower.contains("/assets/");
 	}
 
 	public static HotAssetBlob open(MappedCacheFile mappedFile, ModpackFingerprint expectedFingerprint) throws IOException {

@@ -12,7 +12,7 @@ import shroototem.warpthread.WarpThreadRuntime;
 
 @Mixin(DataFixers.class)
 public abstract class DataFixersMixin {
-	@Inject(method = "optimize", at = @At("HEAD"), cancellable = true)
+	@Inject(method = "optimize", at = @At("HEAD"), cancellable = true, require = 0)
 	private static void warpthread$deferStartupOptimize(
 		Set<DSL.TypeReference> types,
 		CallbackInfoReturnable<CompletableFuture<?>> cir

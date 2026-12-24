@@ -20,7 +20,7 @@ import shroototem.warpthread.layer0.MappedCacheFile;
 import shroototem.warpthread.layer0.ModpackFingerprint;
 
 public final class AtlasCacheCodec {
-	private static final int MAX_ATLAS_CACHE_BYTES = 256 * 1024 * 1024;
+	private static final int MAX_ATLAS_CACHE_BYTES = 512 * 1024 * 1024;
 	private static final ValueLayout.OfByte BYTE_LAYOUT = ValueLayout.JAVA_BYTE;
 	private static final ValueLayout.OfInt INT_LE = ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 	private static final ValueLayout.OfLong LONG_LE = ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
@@ -177,6 +177,47 @@ public final class AtlasCacheCodec {
 		return baos.toByteArray();
 	}
 
+	public static Optional<AtlasCacheData.CachedAtlasData> readFileUnchecked(
+		ArenaCacheManager cacheManager,
+		ModpackFingerprint expectedFingerprint,
+		String fileName
+	) {
+		if (!Files.isRegularFile(cacheManager.resolve(fileName))) {
+			return Optional.empty();
+		}
+		try (MappedCacheFile mapped = cacheManager.openMapped(fileName)) {
+			AtlasCacheData.CachedAtlasData decoded = mapped.withSegment(segment -> {
+				try {
+					BinaryHeader header = BinaryHeader.readFrom(segment);
+					header.validate(
+						BinaryHeader.ATLAS_MAGIC,
+						BinaryHeader.CURRENT_SCHEMA_VERSION,
+						expectedFingerprint,
+						mapped.byteSize(),
+						segment
+					);
+					return decodePayload(
+						segment,
+						BinaryHeader.SIZE,
+						mapped.byteSize(),
+						null,
+						-1,
+						-1,
+						0L,
+						false
+					);
+				} catch (IOException _) {
+					return null;
+				}
+			});
+			return Optional.ofNullable(decoded);
+		} catch (IOException _) {
+			return Optional.empty();
+		} finally {
+			cacheManager.closeMapping(fileName);
+		}
+	}
+
 	private static AtlasCacheData.CachedAtlasData decodePayload(
 		MemorySegment seg,
 		long start,
@@ -186,9 +227,26 @@ public final class AtlasCacheCodec {
 		int expectedMaxTextureSize,
 		long expectedPackListHash
 	) throws IOException {
+		return decodePayload(
+			seg, start, end,
+			expectedAtlasLocation, expectedRequestedMipLevel, expectedMaxTextureSize, expectedPackListHash,
+			true
+		);
+	}
+
+	private static AtlasCacheData.CachedAtlasData decodePayload(
+		MemorySegment seg,
+		long start,
+		long end,
+		String expectedAtlasLocation,
+		int expectedRequestedMipLevel,
+		int expectedMaxTextureSize,
+		long expectedPackListHash,
+		boolean checkExpectations
+	) throws IOException {
 		Cursor c = new Cursor(seg, start, end);
 		String atlasLocation = c.readUtf();
-		if (!atlasLocation.equals(expectedAtlasLocation)) {
+		if (checkExpectations && !atlasLocation.equals(expectedAtlasLocation)) {
 			return null;
 		}
 		int atlasWidth = c.readInt();
@@ -199,9 +257,9 @@ public final class AtlasCacheCodec {
 		long packListHash = c.readLong();
 		int spriteCount = c.readInt();
 
-		if (requestedMipLevel != expectedRequestedMipLevel
+		if ((checkExpectations && (requestedMipLevel != expectedRequestedMipLevel
 			|| maxTextureSize != expectedMaxTextureSize
-			|| packListHash != expectedPackListHash
+			|| packListHash != expectedPackListHash))
 			|| atlasWidth <= 0 || atlasHeight <= 0 || finalMipLevel < 0 || spriteCount < 0) {
 			return null;
 		}

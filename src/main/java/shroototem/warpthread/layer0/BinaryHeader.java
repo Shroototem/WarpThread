@@ -25,6 +25,7 @@ public record BinaryHeader(
 	public static final int MODEL_CACHE_MAGIC = 0x57544D44;    // "WTMD"
 	public static final int BYTECODE_CACHE_MAGIC = 0x57544243; // "WTBC"
 	public static final int UNIHEX_MAGIC = 0x57545548;         // "WTUH"
+	public static final int SPRITE_BANK_MAGIC = 0x57545342;    // "WTSB"
 
 	private static final int CRC_CHUNK_SIZE = 64 * 1024;
 	private static final ValueLayout.OfInt INT_LE = ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);

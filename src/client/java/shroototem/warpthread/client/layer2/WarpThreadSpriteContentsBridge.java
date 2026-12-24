@@ -15,4 +15,8 @@ public interface WarpThreadSpriteContentsBridge {
 	float warpthread$getAlphaCutoffBias();
 
 	List<MetadataSectionType.WithValue<?>> warpthread$getAdditionalMetadata();
+
+	boolean warpthread$isAlreadySolidified();
+
+	void warpthread$setAlreadySolidified(boolean value);
 }

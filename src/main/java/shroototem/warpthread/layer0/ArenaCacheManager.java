@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Iterator;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class ArenaCacheManager implements AutoCloseable {
@@ -16,6 +17,8 @@ public final class ArenaCacheManager implements AutoCloseable {
 	public static final String HOT_ASSETS_FILE = "hot_assets.bin";
 	public static final String ATLAS_FILE_PREFIX = "atlas_";
 	public static final String UNIHEX_FILE_PREFIX = "unihex_";
+	public static final String SPRITE_BANK_FILE_PREFIX = "sprite_bank_";
+	public static final String LISTINGS_FILE = "resource_listings.txt";
 	public static final String CLASS_ORDER_FILE = "class_order.bin";
 	public static final String MODEL_CACHE_FILE = "models_cache.bin";
 	public static final String BYTECODE_CACHE_FILE = "bytecode_cache.bin";
@@ -101,10 +104,12 @@ public final class ArenaCacheManager implements AutoCloseable {
 				closeMapping(HOT_ASSETS_FILE);
 				deleteQuietly(resolve(VFS_INDEX_FILE));
 				deleteQuietly(resolve(HOT_ASSETS_FILE));
+				deleteQuietly(resolve(LISTINGS_FILE));
 			}
 			case LAYER_2_ATLAS -> {
 				invalidateByPrefix(ATLAS_FILE_PREFIX, ".bin");
 				invalidateByPrefix(UNIHEX_FILE_PREFIX, ".bin");
+				invalidateByPrefix(SPRITE_BANK_FILE_PREFIX, ".bin");
 			}
 			case LAYER_3_PREFETCH -> {
 				closeMapping(CLASS_ORDER_FILE);
@@ -158,14 +163,26 @@ public final class ArenaCacheManager implements AutoCloseable {
 		}
 	}
 
+	/**
+	 * Deletes everything that has to match the installed mods exactly. What only says where to begin is kept: it
+	 * is still right for all mods that stayed the same, and whatever is wrong in it is ignored.
+	 */
+	public void invalidateAfterModChange() {
+		invalidateAllExcept(Set.of(CLASS_ORDER_FILE));
+	}
+
 	public void invalidateAllDataCaches() {
+		invalidateAllExcept(Set.of());
+	}
+
+	private void invalidateAllExcept(Set<String> kept) {
 		closeAll();
 		if (!Files.isDirectory(this.cacheDir)) {
 			return;
 		}
 		try (DirectoryStream<Path> stream = Files.newDirectoryStream(this.cacheDir)) {
 			for (Path entry : stream) {
-				if (Files.isRegularFile(entry)) {
+				if (Files.isRegularFile(entry) && !kept.contains(entry.getFileName().toString())) {
 					try {
 						Files.deleteIfExists(entry);
 					} catch (IOException _) {

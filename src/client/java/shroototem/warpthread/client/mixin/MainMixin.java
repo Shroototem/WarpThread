@@ -4,14 +4,29 @@ import com.mojang.datafixers.DSL;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.main.Main;
+import net.minecraft.util.Util;
 import net.minecraft.util.datafix.DataFixers;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import shroototem.warpthread.WarpThreadRuntime;
+import shroototem.warpthread.client.layer1.ClientWarmup;
 
 @Mixin(Main.class)
 public abstract class MainMixin {
+	@Inject(
+		method = "main",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/server/Bootstrap;bootStrap()V"),
+		require = 0
+	)
+	private static void warpthread$prepareClient(String[] args, CallbackInfo ci) {
+		// The preparations need this class as well, so it has to be ready before they start.
+		Util.getMillis();
+		ClientWarmup.start();
+	}
+
 	@Redirect(
 		method = "main",
 		at = @At(
