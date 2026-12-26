@@ -19,6 +19,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import shroototem.warpthread.WarpThreadRuntime;
+import shroototem.warpthread.layer1.FilteredJarContents;
 import shroototem.warpthread.layer1.PathNormalization;
 import shroototem.warpthread.layer1.VfsService;
 
@@ -44,7 +45,7 @@ public abstract class JarContentsPackResourcesMixin {
 	@Unique
 	private Path warpthread$resolveJarPath() {
 		if (!this.warpthread$pathChecked) {
-			if (this.contents instanceof JarFileContents) {
+			if (this.contents instanceof JarFileContents || this.contents instanceof FilteredJarContents) {
 				Path primary = this.contents.getPrimaryPath();
 				if (primary != null) {
 					this.warpthread$jarPath = primary.toAbsolutePath().normalize();

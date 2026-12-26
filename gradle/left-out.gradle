@@ -11,6 +11,9 @@ def leaveOut = { String versions, List<String> files, String only = null ->
 
 // Loading classes ahead. Fabric has its own way, which also keeps the finished classes.
 leaveOut '>=1.0', ['ClassPreloader', 'GameClassWarmup', 'ClassLoadRecorder', 'MixinTargetIndex', 'MixinTargetIndexer', 'MixinClassPrefetch'], 'fabric'
+// Post-transformation bytecode cache is shared by Fabric and NeoForge >=1.21.9 (FML ClassProcessor pipeline).
+leaveOut '>=1.0', ['PostMixinBytecodeCache', 'PostMixinBytecodeCacheShared', 'MixinConfigHasher'], 'forge'
+leaveOut '<1.21.9', ['PostMixinBytecodeCache', 'PostMixinBytecodeCacheShared', 'MixinConfigHasher'], 'neoforge'
 // What only Forge and NeoForge have: building mods side by side, and a search through all jars for one file.
 leaveOut '>=1.0', ['LongestChainFirst', 'ModBuildOrder', 'FilteredModuleReader', 'JarNameFilter', 'IdMapperAccessor'], 'fabric'
 // The processor's name is no longer kept by the game.
@@ -20,8 +23,8 @@ leaveOut '>=26.3', ['VanillaPackResourcesMixin']
 // Mods add their game rules one after the other on Fabric. Since 1.21.11 the rules are in a normal registry.
 leaveOut '>=1.0', ['GameRulesMixin'], 'fabric'
 leaveOut '>=1.21.11', ['GameRulesMixin']
-// Making block models when they are first needed.
-def modelsOnDemand = ['ClientModelCacheBridge', 'LazyBlockStateModelMap', 'ModelManagerMixin', 'ModelBakeryMixin', 'LoadedBlockModelsMixin',
+// Making block and item models when they are first needed.
+def modelsOnDemand = ['ClientModelCacheBridge', 'LazyBlockStateModelMap', 'LazyItemModelMap', 'ModelManagerMixin', 'ModelBakeryMixin', 'LoadedBlockModelsMixin',
 	'SimpleCachedUnbakedRootAccessor', 'SingleVariantAccessor']
 leaveOut '>=26.3', modelsOnDemand
 leaveOut '<26.1', modelsOnDemand
@@ -29,13 +32,33 @@ leaveOut '<26.1', modelsOnDemand
 leaveOut '<1.21.11', ['ClientAtlasCacheBridge', 'ClientSpriteBankBridge', 'AtlasPreCompositeCache', 'WarpThreadSpriteContentsBridge',
 	'SpriteContentsMixin', 'SpriteLoaderMixin', 'TextureAtlasMixin', 'AnimatedTextureAccessor', 'FrameInfoAccessor', 'TextureAtlasSpriteAccessor']
 // Linking the block states with each other, which works differently since 26.1.
-leaveOut '<26.1', ['StateDefinitionMixin', 'StateNeighborsMixin', 'StateHolderInvoker', 'StateNeighbors']
+leaveOut '<26.1', ['StateDefinitionMixin', 'StateNeighborsMixin', 'StateHolderInvoker', 'StateNeighbors', 'LazyStateMapCodec']
+// Font provider selection and fast pixel passes introduced for 26.1+ APIs.
+leaveOut '<26.1', ['CodepointMapAccessor', 'UnihexProviderAccessor', 'BitmapProviderAccessor', 'FontManagerMixin', 'FontSetMixin',
+	'FastPixels', 'NativeImageMixin', 'TextureUtilMixin', 'MipmapGeneratorMixin', 'LanguageMixin', 'IdMapperMixin', 'EntityModelSetMixin',
+	'AtlasManagerMixin', 'PendingStitchResultsMixin', 'PendingStitchAccessor',
+	'BlockEntityRenderersParallelMixin', 'EntityRenderersParallelMixin']
 // Sending finished texture sheets to the graphics card in one piece.
 leaveOut '>=26.4', ['TextureAtlasMixin']
 // NeoForge's own steps that WarpThread spreads over several threads.
 leaveOut '>=26.4', ['BlockCallbacksMixin', 'IdMapperAccessor', 'GameDataMixin', 'RegistryManagerMixin', 'RegistrySnapshotSync',
 	'ClientHooksMixin', 'MenuScreensMixin', 'RegisterMenuScreensEventMixin',
-	'BlockEntityRenderersMixin', 'EntityRenderersMixin'], 'neoforge'
+	'BlockEntityRenderersMixin', 'EntityRenderersMixin',
+	'CapabilityHooksMixin', 'RegisterCapabilitiesEventMixin',
+	'CommonHooksMixin', 'EntityAttributeCreationEventMixin', 'EntityAttributeModificationEventMixin',
+	'DataComponentModifiersMixin', 'ModifyDefaultComponentsEventMixin',
+	'SpawnPlacementsMixin', 'RegisterSpawnPlacementsEventMixin',
+	'BlockColorsMixin', 'RegisterParticleProvidersEventMixin',
+	'RegisterRenderStateModifiersEventMixin', 'BlockStateModelHooksMixin', 'RegisterBlockStateModelsMixin'], 'neoforge'
+leaveOut '<1.21', ['CapabilityHooksMixin', 'RegisterCapabilitiesEventMixin',
+	'CommonHooksMixin', 'EntityAttributeCreationEventMixin', 'EntityAttributeModificationEventMixin',
+	'DataComponentModifiersMixin', 'ModifyDefaultComponentsEventMixin',
+	'SpawnPlacementsMixin', 'RegisterSpawnPlacementsEventMixin',
+	'BlockColorsMixin', 'RegisterParticleProvidersEventMixin',
+	'RegisterRenderStateModifiersEventMixin', 'BlockStateModelHooksMixin', 'RegisterBlockStateModelsMixin'], 'neoforge'
+leaveOut '<26.1', ['DataComponentModifiersMixin', 'ModifyDefaultComponentsEventMixin',
+	'BlockColorsMixin', 'RegisterParticleProvidersEventMixin',
+	'RegisterRenderStateModifiersEventMixin', 'BlockStateModelHooksMixin', 'RegisterBlockStateModelsMixin'], 'neoforge'
 // Forge builds all mods at once there, without waiting for the ones that a mod needs. Some may count on the usual order.
 leaveOut '<1.21.3', ['ModBuildOrder', 'LongestChainFirst', 'OrderedTransition', 'ParallelTransitionMixin'], 'forge'
 // Forge no longer numbers the block states in this step.

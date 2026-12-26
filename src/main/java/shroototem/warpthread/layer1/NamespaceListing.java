@@ -104,4 +104,54 @@ public final class NamespaceListing {
 		}
 		return result;
 	}
+
+	/**
+	 * Same as {@link #list} for {@code listResourceStacks}.
+	 */
+	public static Map<FallbackResourceManager, Map<Identifier, List<Resource>>> listStacks(
+		Collection<FallbackResourceManager> namespaces,
+		String directory,
+		Predicate<Identifier> filter
+	) {
+		if (filter == null || filter != SHAREABLE.get() || namespaces.size() < MIN_NAMESPACES || Runtime.getRuntime().availableProcessors() < MIN_CPUS) {
+			return null;
+		}
+		List<FallbackResourceManager> managers = List.copyOf(namespaces);
+		int count = managers.size();
+		AtomicReferenceArray<Map<Identifier, List<Resource>>> found = new AtomicReferenceArray<>(count);
+		AtomicInteger cursor = new AtomicInteger();
+		CountDownLatch remaining = new CountDownLatch(count);
+		Runnable work = () -> {
+			for (int i = cursor.getAndIncrement(); i < count; i = cursor.getAndIncrement()) {
+				try {
+					found.set(i, managers.get(i).listResourceStacks(directory, filter));
+				} catch (RuntimeException | LinkageError ignored) {
+					// Listed again by the game.
+				} finally {
+					remaining.countDown();
+				}
+			}
+		};
+		try {
+			for (int i = 0; i < HELPERS; i++) {
+				POOL.execute(work);
+			}
+		} catch (RejectedExecutionException ignored) {
+			// The caller does the work.
+		}
+		work.run();
+		try {
+			remaining.await();
+		} catch (InterruptedException ignored) {
+			Thread.currentThread().interrupt();
+			return null;
+		}
+		Map<FallbackResourceManager, Map<Identifier, List<Resource>>> result = new IdentityHashMap<>(count * 2);
+		for (int i = 0; i < count; i++) {
+			if (found.get(i) != null) {
+				result.put(managers.get(i), found.get(i));
+			}
+		}
+		return result;
+	}
 }

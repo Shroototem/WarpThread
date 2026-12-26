@@ -176,6 +176,35 @@ class AtlasCacheCodecTest {
 		}
 	}
 
+	@Test
+	void roundTripsGuiScalingMetadata() throws IOException {
+		Path cacheDir = this.tempDir.resolve("cache-gui");
+		byte[] mip0 = fillRgba(16 * 16 * 4, (byte) 0x33);
+		List<AtlasCacheData.CachedSpriteData> sprites = List.of(
+			new AtlasCacheData.CachedSpriteData("minecraft:gui/none", 0, 0, 0, 16, 16, 16, 16, true, false, 0, 0.0f, null, null, new byte[][]{mip0}),
+			new AtlasCacheData.CachedSpriteData("minecraft:gui/stretch", 16, 0, 0, 16, 16, 16, 16, true, false, 0, 0.0f, null,
+				AtlasCacheData.CachedGuiScaling.stretch(), new byte[][]{mip0}),
+			new AtlasCacheData.CachedSpriteData("minecraft:gui/tile", 32, 0, 0, 16, 16, 16, 16, true, false, 0, 0.0f, null,
+				AtlasCacheData.CachedGuiScaling.tile(16, 16), new byte[][]{mip0}),
+			new AtlasCacheData.CachedSpriteData("minecraft:gui/nineslice", 48, 0, 0, 16, 16, 16, 16, true, false, 0, 0.0f, null,
+				AtlasCacheData.CachedGuiScaling.nineSlice(20, 20, 2, 3, 4, 5, true), new byte[][]{mip0})
+		);
+		AtlasCacheData.CachedAtlasData atlas = new AtlasCacheData.CachedAtlasData(
+			"minecraft:textures/atlas/gui.png", 64, 16, 0, 0, 4096, 777L, sprites
+		);
+		try (ArenaCacheManager manager = new ArenaCacheManager(cacheDir)) {
+			AtlasCacheCodec.write(manager, FP, atlas);
+			Optional<AtlasCacheData.CachedAtlasData> loadedOpt =
+				AtlasCacheCodec.read(manager, FP, "minecraft:textures/atlas/gui.png", 0, 4096, 777L);
+			assertTrue(loadedOpt.isPresent());
+			List<AtlasCacheData.CachedSpriteData> out = loadedOpt.get().sprites();
+			assertNull(out.get(0).guiScaling());
+			assertEquals(AtlasCacheData.CachedGuiScaling.stretch(), out.get(1).guiScaling());
+			assertEquals(AtlasCacheData.CachedGuiScaling.tile(16, 16), out.get(2).guiScaling());
+			assertEquals(AtlasCacheData.CachedGuiScaling.nineSlice(20, 20, 2, 3, 4, 5, true), out.get(3).guiScaling());
+		}
+	}
+
 	private static byte[] fillRgba(int len, byte seed) {
 		byte[] out = new byte[len];
 		for (int i = 0; i < len; i += 4) {

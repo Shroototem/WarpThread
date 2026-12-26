@@ -6,10 +6,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 import net.neoforged.accesstransformer.AccessTransformerEngineImpl;
 import net.neoforged.accesstransformer.AccessTransformerList;
+import net.neoforged.fml.classloading.transformation.ClassProcessorAuditLog;
 import net.neoforged.fml.classloading.transformation.ClassProcessorSet;
 import net.neoforged.fml.classloading.transformation.ClassTransformer;
 import net.neoforged.fml.classloading.transformation.TransformingClassLoader;
@@ -25,6 +27,7 @@ import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.transformer.IMixinTransformer;
 import org.spongepowered.asm.service.MixinService;
 import shroototem.warpthread.WarpThread;
+import shroototem.warpthread.layer5.PostMixinBytecodeCache;
 
 /**
  * Removes costs FML pays again for every class and every mod event: rebuilding the access transformer target
@@ -41,6 +44,8 @@ public final class LoaderTransformCache {
 	private static volatile IndexedMixinTransformer mixinTransformer;
 	private static volatile ClassLoadRecorder recorder;
 	private static volatile MixinClassPrefetch mixinPrefetch;
+	private static volatile CachedClassTransformer cachedTransformer;
+	private static volatile List<String> installedProcessorNames = List.of();
 
 	private LoaderTransformCache() {
 	}
@@ -57,6 +62,36 @@ public final class LoaderTransformCache {
 		return recorder;
 	}
 
+	/** Ordered names of all installed FML ClassProcessors for Layer 5 fingerprinting. */
+	public static List<String> processorNames() {
+		return installedProcessorNames;
+	}
+
+	public static boolean hasBytecodeHook() {
+		return cachedTransformer != null;
+	}
+
+	public static boolean activateBytecodeCache(PostMixinBytecodeCache cache) {
+		CachedClassTransformer hook = cachedTransformer;
+		if (hook == null || cache == null) {
+			return false;
+		}
+		hook.activate(cache);
+		return true;
+	}
+
+	public static void deactivateBytecodeCache() {
+		CachedClassTransformer hook = cachedTransformer;
+		if (hook != null) {
+			hook.deactivate();
+		}
+	}
+
+	public static Set<String> cachedClassNames() {
+		CachedClassTransformer hook = cachedTransformer;
+		return hook == null ? Set.of() : hook.cachedClassNames();
+	}
+
 	public static void install(ClassLoader loader) {
 		if (!ATTEMPTED.compareAndSet(false, true) || "false".equals(System.getProperty("warpthread.loaderCache"))) {
 			return;
@@ -66,30 +101,41 @@ public final class LoaderTransformCache {
 				return;
 			}
 			long start = System.nanoTime();
-			Object transformer = field(TransformingClassLoader.class, "classTransformer").get(loader);
+			Field transformerField = field(TransformingClassLoader.class, "classTransformer");
+			Object transformer = transformerField.get(loader);
 			ClassProcessorSet set = (ClassProcessorSet) field(ClassTransformer.class, "processors").get(transformer);
+			ClassProcessorAuditLog auditTrail =
+				(ClassProcessorAuditLog) field(ClassTransformer.class, "auditTrail").get(transformer);
 			Field sortedField = field(ClassProcessorSet.class, "sortedProcessors");
 			@SuppressWarnings("unchecked")
 			List<ClassProcessor> sorted = (List<ClassProcessor>) sortedField.get(set);
 
 			boolean indexed = false;
 			boolean mixinIndexed = false;
+			Set<String> mixinLoadedClasses = null;
+			List<String> procNames = new ArrayList<>(sorted.size());
 			for (ClassProcessor processor : sorted) {
+				procNames.add(processor.name() + ":" + processor.getClass().getName());
 				if (processor.getClass() == AccessTransformerService.class) {
 					indexed = indexAccessTransformers((AccessTransformerService) processor);
 				} else if (processor.getClass() == FMLMixinClassProcessor.class) {
-					mixinIndexed = indexMixinTargets((FMLMixinClassProcessor) processor);
+					FMLMixinClassProcessor mixinProc = (FMLMixinClassProcessor) processor;
+					mixinIndexed = indexMixinTargets(mixinProc);
+					mixinLoadedClasses = extractMixinLoadedClasses(mixinProc);
 				}
 			}
+			installedProcessorNames = List.copyOf(procNames);
 
 			List<ClassProcessor> replaced = withFixedNames(sorted);
 			int renamed = countFixedNames(replaced);
 			replaced = withRecorder(replaced);
 			sortedField.set(set, replaced);
+
 			boolean silenced = DiscardedTraceLogging.silence();
+			boolean busFast = FastBusLockHelper.optimizeEventListenerFactories();
 			prefetchMixinClasses();
-			LOGGER.info("[WarpThread] Class loading: access transformer index {}, mixin target index {}, {} of {} class processor names cached, unwritten event traces {} ({} ms)",
-				indexed ? "on" : "off", mixinIndexed ? "on" : "off", renamed, sorted.size(), silenced ? "off" : "kept", (System.nanoTime() - start) / 1_000_000L);
+			LOGGER.info("[WarpThread] Class loading: access transformer index {}, mixin target index {}, {} of {} class processor names cached, unwritten event traces {}, event bus lock helper {} ({} ms)",
+				indexed ? "on" : "off", mixinIndexed ? "on" : "off", renamed, sorted.size(), silenced ? "off" : "kept", busFast ? "fast" : "default", (System.nanoTime() - start) / 1_000_000L);
 		} catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
 			LOGGER.warn("[WarpThread] Class loading shortcuts are off, the loader looks different than expected", e);
 		}
@@ -213,6 +259,21 @@ public final class LoaderTransformCache {
 			}
 		}
 		return count;
+	}
+
+	@SuppressWarnings("unchecked")
+	private static Set<String> extractMixinLoadedClasses(FMLMixinClassProcessor processor) {
+		try {
+			Object tracker = field(FMLMixinClassProcessor.class, "classTracker").get(processor);
+			if (tracker == null) {
+				return null;
+			}
+			Object loaded = field(tracker.getClass(), "loadedClasses").get(tracker);
+			return loaded instanceof Set<?> set ? (Set<String>) set : null;
+		} catch (ReflectiveOperationException | RuntimeException e) {
+			LOGGER.debug("[WarpThread] Could not access FMLClassTracker.loadedClasses", e);
+			return null;
+		}
 	}
 
 	static Field field(Class<?> owner, String name) throws NoSuchFieldException {

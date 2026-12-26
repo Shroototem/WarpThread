@@ -11,7 +11,8 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.ForkJoinWorkerThread;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -19,6 +20,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
 import org.slf4j.Logger;
 import shroototem.warpthread.layer0.ArenaCacheManager;
+import shroototem.warpthread.layer0.Clamp;
 import shroototem.warpthread.layer0.ModpackFingerprint;
 
 public final class Layer2Preloader implements AutoCloseable {
@@ -83,14 +85,18 @@ public final class Layer2Preloader implements AutoCloseable {
 			return;
 		}
 
-		int threads = Math.min(8, Math.max(2, Runtime.getRuntime().availableProcessors() - 2));
+		// Keep speculative preload inside its own small low-priority ForkJoinPool so parallelStream()
+		// inside SpriteBankCache/AtlasCacheCodec never floods ForkJoinPool.commonPool() or starves
+		// critical-path mod/client startup threads.
+		int threads = Clamp.of(Runtime.getRuntime().availableProcessors() / 6, 2, 4);
 		AtomicInteger tid = new AtomicInteger(1);
-		ExecutorService pool = Executors.newFixedThreadPool(threads, r -> {
-			Thread t = new Thread(r, "WarpThread-L2Preload-" + tid.getAndIncrement());
+		ForkJoinPool pool = new ForkJoinPool(threads, fjPool -> {
+			ForkJoinWorkerThread t = ForkJoinPool.defaultForkJoinWorkerThreadFactory.newThread(fjPool);
+			t.setName("WarpThread-L2Preload-" + tid.getAndIncrement());
 			t.setDaemon(true);
-			t.setPriority(Thread.NORM_PRIORITY - 1);
+			t.setPriority(Thread.MIN_PRIORITY);
 			return t;
-		});
+		}, null, false);
 		this.executor = pool;
 		this.preloadStartNanos.set(System.nanoTime());
 

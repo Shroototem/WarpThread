@@ -2,6 +2,7 @@ package shroototem.warpthread.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
 import net.minecraft.resources.FileToIdConverter;
@@ -35,6 +36,28 @@ public abstract class FileToIdConverterMixin {
 			return prepared;
 		}
 		// This filter only looks at the end of the name, so several threads can use it.
+		NamespaceListing.allowSharing(filter);
+		try {
+			return original.call(manager, directory, filter);
+		} finally {
+			NamespaceListing.allowSharing(null);
+		}
+	}
+
+	@WrapOperation(
+		method = "listMatchingResourceStacks",
+		at = @At(
+			value = UnlessReplaced.INVOKE,
+			target = "Lnet/minecraft/server/packs/resources/ResourceManager;listResourceStacks(Ljava/lang/String;Ljava/util/function/Predicate;)Ljava/util/Map;"
+		),
+		require = 0
+	)
+	private Map<Identifier, List<Resource>> warpthread$listStacksWithSharedFilter(
+		ResourceManager manager,
+		String directory,
+		Predicate<Identifier> filter,
+		Operation<Map<Identifier, List<Resource>>> original
+	) {
 		NamespaceListing.allowSharing(filter);
 		try {
 			return original.call(manager, directory, filter);

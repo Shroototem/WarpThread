@@ -160,6 +160,26 @@ public final class AtlasCacheCodec {
 				}
 			}
 
+			AtlasCacheData.CachedGuiScaling gui = sprite.guiScaling();
+			if (gui == null) {
+				baos.write(0);
+			} else if (gui.kind() == AtlasCacheData.GUI_SCALING_STRETCH) {
+				baos.write(1);
+			} else if (gui.kind() == AtlasCacheData.GUI_SCALING_TILE) {
+				baos.write(2);
+				writeInt(baos, numBuf, gui.width());
+				writeInt(baos, numBuf, gui.height());
+			} else {
+				baos.write(3);
+				writeInt(baos, numBuf, gui.width());
+				writeInt(baos, numBuf, gui.height());
+				writeInt(baos, numBuf, gui.left());
+				writeInt(baos, numBuf, gui.top());
+				writeInt(baos, numBuf, gui.right());
+				writeInt(baos, numBuf, gui.bottom());
+				baos.write(gui.stretchInner() ? 1 : 0);
+			}
+
 			byte[][] mips = sprite.mipLevelRgba();
 			writeInt(baos, numBuf, mips.length);
 			for (byte[] rawMip : mips) {
@@ -273,6 +293,7 @@ public final class AtlasCacheCodec {
 			int mipStrategyOrd,
 			float alphaCutoffBias,
 			AtlasCacheData.CachedAnimationData anim,
+			AtlasCacheData.CachedGuiScaling guiScaling,
 			int[] uncompressedLens,
 			byte[][] compressedMips
 		) {
@@ -310,6 +331,22 @@ public final class AtlasCacheCodec {
 				anim = new AtlasCacheData.CachedAnimationData(frameRowSize, interpolate, indices, times);
 			}
 
+			int guiTag = c.readByte();
+			AtlasCacheData.CachedGuiScaling guiScaling;
+			if (guiTag == 0) {
+				guiScaling = null;
+			} else if (guiTag == 1) {
+				guiScaling = AtlasCacheData.CachedGuiScaling.stretch();
+			} else if (guiTag == 2) {
+				guiScaling = AtlasCacheData.CachedGuiScaling.tile(c.readInt(), c.readInt());
+			} else if (guiTag == 3) {
+				guiScaling = AtlasCacheData.CachedGuiScaling.nineSlice(
+					c.readInt(), c.readInt(), c.readInt(), c.readInt(), c.readInt(), c.readInt(), c.readBool()
+				);
+			} else {
+				return null;
+			}
+
 			int mipCount = c.readInt();
 			if (mipCount != finalMipLevel + 1) {
 				return null;
@@ -336,6 +373,7 @@ public final class AtlasCacheCodec {
 				mipStrategyOrd,
 				alphaCutoffBias,
 				anim,
+				guiScaling,
 				uncompressedLens,
 				compressedMips
 			));
@@ -372,6 +410,7 @@ public final class AtlasCacheCodec {
 					raw.mipStrategyOrd(),
 					raw.alphaCutoffBias(),
 					raw.anim(),
+					raw.guiScaling(),
 					mips
 				);
 			}).toList();
@@ -429,6 +468,11 @@ public final class AtlasCacheCodec {
 			if (count < 0L || this.end - this.pos < count) {
 				throw new IOException("Truncated atlas cache buffer");
 			}
+		}
+
+		int readByte() throws IOException {
+			require(1L);
+			return this.seg.getByte(this.pos++) & 0xFF;
 		}
 
 		boolean readBool() throws IOException {

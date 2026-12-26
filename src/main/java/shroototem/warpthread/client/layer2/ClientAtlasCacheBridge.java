@@ -20,8 +20,11 @@ import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.metadata.animation.AnimationFrame;
 import net.minecraft.client.resources.metadata.animation.AnimationMetadataSection;
 import net.minecraft.client.resources.metadata.animation.FrameSize;
+import net.minecraft.client.resources.metadata.gui.GuiMetadataSection;
+import net.minecraft.client.resources.metadata.gui.GuiSpriteScaling;
 import net.minecraft.client.resources.metadata.texture.TextureMetadataSection;
 import net.minecraft.resources.Identifier;
+import net.minecraft.server.packs.metadata.MetadataSectionType;
 import org.lwjgl.system.MemoryUtil;
 import shroototem.warpthread.WarpThread;
 import shroototem.warpthread.client.mixin.AnimatedTextureAccessor;
@@ -98,7 +101,7 @@ public final class ClientAtlasCacheBridge {
 					atlasLocation, entry.getKey());
 				return null;
 			}
-			if (!bridge.warpthread$getAdditionalMetadata().isEmpty()) {
+			if (!isSupportedAdditionalMetadata(bridge.warpthread$getAdditionalMetadata())) {
 				WarpThread.LOGGER.info("[WarpThread] Skipping atlas cache for {} (sprite {} has additionalMetadata).",
 					atlasLocation, entry.getKey());
 				return null;
@@ -136,6 +139,7 @@ public final class ClientAtlasCacheBridge {
 			}
 
 			AtlasCacheData.CachedAnimationData animData = extractAnimation(contents);
+			AtlasCacheData.CachedGuiScaling guiScaling = extractGuiScaling(bridge.warpthread$getAdditionalMetadata());
 			//? if >=26.1
 			Transparency transparency = contents.transparency();
 			int padding = ((TextureAtlasSpriteAccessor) sprite).warpthread$getPadding();
@@ -158,6 +162,7 @@ public final class ClientAtlasCacheBridge {
 				bridge.warpthread$getMipmapStrategy().ordinal(),
 				bridge.warpthread$getAlphaCutoffBias(),
 				animData,
+				guiScaling,
 				mipBytes
 			));
 		}
@@ -230,6 +235,7 @@ public final class ClientAtlasCacheBridge {
 					// mipImages[0] is passed as originalImage so SpriteContents.close() frees each NativeImage exactly once.
 					//? if >=26.1
 					CACHED_TRANSPARENCY.set(Transparency.of(spriteData.hasTransparent(), spriteData.hasTranslucent()));
+					List<MetadataSectionType.WithValue<?>> extraMeta = buildAdditionalMetadata(spriteData.guiScaling());
 					SpriteContents contents;
 					try {
 						contents = new SpriteContents(
@@ -237,7 +243,7 @@ public final class ClientAtlasCacheBridge {
 							new FrameSize(spriteData.frameWidth(), spriteData.frameHeight()),
 							mipImages[0],
 							animOpt,
-							List.of(),
+							extraMeta,
 							texMeta
 						);
 					} finally {
@@ -320,6 +326,66 @@ public final class ClientAtlasCacheBridge {
 		} catch (Throwable ignored) {
 			return null;
 		}
+	}
+
+	private static boolean isSupportedAdditionalMetadata(List<MetadataSectionType.WithValue<?>> metadata) {
+		if (metadata.isEmpty()) {
+			return true;
+		}
+		if (metadata.size() != 1) {
+			return false;
+		}
+		MetadataSectionType.WithValue<?> entry = metadata.get(0);
+		if (entry == null || entry.type() != GuiMetadataSection.TYPE || !(entry.value() instanceof GuiMetadataSection gui)) {
+			return false;
+		}
+		GuiSpriteScaling scaling = gui.scaling();
+		return scaling instanceof GuiSpriteScaling.Stretch
+			|| scaling instanceof GuiSpriteScaling.Tile
+			|| scaling instanceof GuiSpriteScaling.NineSlice;
+	}
+
+	private static AtlasCacheData.CachedGuiScaling extractGuiScaling(List<MetadataSectionType.WithValue<?>> metadata) {
+		if (metadata.isEmpty()) {
+			return null;
+		}
+		GuiMetadataSection gui = (GuiMetadataSection) metadata.get(0).value();
+		GuiSpriteScaling scaling = gui.scaling();
+		if (scaling instanceof GuiSpriteScaling.Stretch) {
+			return AtlasCacheData.CachedGuiScaling.stretch();
+		}
+		if (scaling instanceof GuiSpriteScaling.Tile tile) {
+			return AtlasCacheData.CachedGuiScaling.tile(tile.width(), tile.height());
+		}
+		if (scaling instanceof GuiSpriteScaling.NineSlice slice) {
+			GuiSpriteScaling.NineSlice.Border border = slice.border();
+			return AtlasCacheData.CachedGuiScaling.nineSlice(
+				slice.width(), slice.height(),
+				border.left(), border.top(), border.right(), border.bottom(),
+				slice.stretchInner()
+			);
+		}
+		return null;
+	}
+
+	private static List<MetadataSectionType.WithValue<?>> buildAdditionalMetadata(AtlasCacheData.CachedGuiScaling cached) {
+		if (cached == null) {
+			return List.of();
+		}
+		GuiSpriteScaling scaling;
+		if (cached.kind() == AtlasCacheData.GUI_SCALING_STRETCH) {
+			scaling = GuiSpriteScaling.DEFAULT;
+		} else if (cached.kind() == AtlasCacheData.GUI_SCALING_TILE) {
+			scaling = new GuiSpriteScaling.Tile(cached.width(), cached.height());
+		} else {
+			scaling = new GuiSpriteScaling.NineSlice(
+				cached.width(),
+				cached.height(),
+				new GuiSpriteScaling.NineSlice.Border(cached.left(), cached.top(), cached.right(), cached.bottom()),
+				cached.stretchInner()
+			);
+		}
+		return List.of(GuiMetadataSection.TYPE.withValue(new GuiMetadataSection(scaling)));
 	}
 
 	private static void closeAllSprites(Map<Identifier, TextureAtlasSprite> regions) {

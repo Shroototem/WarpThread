@@ -58,10 +58,7 @@ public final class MixinConfigHasher {
 	public static List<IMixinConfig> collectActiveConfigs() {
 		Map<String, IMixinConfig> byName = new LinkedHashMap<>();
 		try {
-			Object transformer = MixinEnvironment.getCurrentEnvironment().getActiveTransformer();
-			if (transformer instanceof WarpThreadMixinTransformer wrapper) {
-				transformer = wrapper.delegate();
-			}
+			Object transformer = unwrapTransformer(MixinEnvironment.getCurrentEnvironment().getActiveTransformer());
 			if (transformer != null) {
 				try {
 					Field processorField = findField(transformer.getClass(), "processor");
@@ -210,12 +207,34 @@ public final class MixinConfigHasher {
 		);
 	}
 
+	private static Object unwrapTransformer(Object transformer) {
+		Object current = transformer;
+		for (int depth = 0; depth < 4 && current != null; depth++) {
+			String name = current.getClass().getName();
+			if (!name.startsWith("shroototem.warpthread.")) {
+				break;
+			}
+			Field delegateField = findField(current.getClass(), "delegate");
+			if (delegateField == null) {
+				break;
+			}
+			try {
+				delegateField.setAccessible(true);
+				Object next = delegateField.get(current);
+				if (next == null || next == current) {
+					break;
+				}
+				current = next;
+			} catch (ReflectiveOperationException ignored) {
+				break;
+			}
+		}
+		return current;
+	}
+
 	private static boolean collectCoprocessorTargets(Set<String> allTransformableTargets) {
 		try {
-			Object transformer = MixinEnvironment.getCurrentEnvironment().getActiveTransformer();
-			if (transformer instanceof WarpThreadMixinTransformer wrapper) {
-				transformer = wrapper.delegate();
-			}
+			Object transformer = unwrapTransformer(MixinEnvironment.getCurrentEnvironment().getActiveTransformer());
 			if (transformer == null) {
 				return false;
 			}

@@ -12,6 +12,9 @@ public interface TextureAtlasSpriteAccessor {
 	@Accessor("padding")
 	int warpthread$getPadding();
 
+	@Invoker("isAnimated")
+	boolean warpthread$isAnimated();
+
 	@Invoker("<init>")
 	static TextureAtlasSprite warpthread$create(
 		Identifier atlasLocation,

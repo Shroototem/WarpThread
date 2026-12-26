@@ -1,20 +1,31 @@
 package shroototem.warpthread.client.mixin;
 
+import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.textures.FilterMode;
 import com.mojang.blaze3d.textures.GpuTexture;
+import com.mojang.blaze3d.textures.GpuTextureView;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.stream.IntStream;
+import net.minecraft.SharedConstants;
 import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.MissingTextureAtlasSprite;
 import net.minecraft.client.renderer.texture.SpriteContents;
 import net.minecraft.client.renderer.texture.SpriteLoader;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.resources.Identifier;
+import net.minecraft.util.Mth;
+//? if neoforge {
+/*import net.neoforged.neoforge.client.ClientHooks;
+*///?}
 import org.lwjgl.system.MemoryUtil;
+import org.slf4j.Logger;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -30,9 +41,14 @@ import shroototem.warpthread.layer0.GameLoader;
 import shroototem.warpthread.layer0.LayerId;
 import shroototem.warpthread.layer2.AtlasCacheService;
 import shroototem.warpthread.layer2.AtlasPixelCompositor;
+import shroototem.warpthread.layer4.MixinNeighbours;
 
 @Mixin(TextureAtlas.class)
-public abstract class TextureAtlasMixin {
+public abstract class TextureAtlasMixin extends AbstractTexture {
+	@Shadow
+	@Final
+	private static Logger LOGGER;
+
 	@Shadow
 	@Final
 	private Identifier location;
@@ -42,6 +58,15 @@ public abstract class TextureAtlasMixin {
 
 	@Shadow
 	private List<SpriteContents.AnimationState> animatedTexturesStates;
+
+	@Shadow
+	private Map<Identifier, TextureAtlasSprite> texturesByName;
+
+	@Shadow
+	private TextureAtlasSprite missingSprite;
+
+	@Shadow
+	private GpuBuffer spriteUbos;
 
 	@Shadow
 	private int width;
@@ -56,9 +81,28 @@ public abstract class TextureAtlasMixin {
 	private int mipLevelCount;
 
 	@Shadow
+	private GpuTextureView[] mipViews;
+
+	@Shadow
+	private void createTexture(int width, int height, int mipLevel) {
+		throw new AssertionError();
+	}
+
+	@Shadow
+	public abstract void clearTextureData();
+
+	@Shadow
+	private void uploadInitialContents() {
+		throw new AssertionError();
+	}
+
+	@Shadow
 	private void uploadAnimationFrames() {
 		throw new AssertionError();
 	}
+
+	@Unique
+	private static volatile Boolean warpthread$uploadOurs;
 
 	@Unique
 	private AtlasPreCompositeCache.PreCompositedAtlas warpthread$preComposited;
@@ -66,9 +110,121 @@ public abstract class TextureAtlasMixin {
 	@Unique
 	private boolean warpthread$firstDrawPending;
 
-	@Inject(method = "upload", at = @At("HEAD"))
+	@Inject(method = "upload", at = @At("HEAD"), cancellable = true)
 	private void warpthread$takePreComposited(SpriteLoader.Preparations preparations, CallbackInfo ci) {
-		this.warpthread$preComposited = AtlasPreCompositeCache.take(preparations);
+		AtlasPreCompositeCache.PreCompositedAtlas pre = AtlasPreCompositeCache.take(preparations);
+		this.warpthread$preComposited = pre;
+		//? if <26.2 {
+		/*if (pre == null || SharedConstants.DEBUG_DUMP_TEXTURE_ATLAS) {
+			return;
+		}
+		Boolean ours = warpthread$uploadOurs;
+		if (ours == null) {
+			ours = MixinNeighbours.changing(TextureAtlas.class).isEmpty();
+			warpthread$uploadOurs = ours;
+		}
+		if (!ours || pre.allSprites().size() != preparations.regions().size()) {
+			return;
+		}
+		AtlasPreCompositeCache.PreUploadedGpu preGpu = pre.takePreUploadedGpu();
+		try {
+			long t0 = System.nanoTime();
+			if (preGpu != null && preGpu.texture() != null && !preGpu.texture().isClosed()) {
+				LOGGER.info("Created: {}x{}x{} {}-atlas",
+					preparations.width(), preparations.height(), preparations.mipLevel(), this.location);
+				this.close();
+				this.texture = preGpu.texture();
+				this.textureView = preGpu.textureView();
+				this.width = preparations.width();
+				this.height = preparations.height();
+				this.maxMipLevel = preparations.mipLevel();
+				this.mipLevelCount = preparations.mipLevel() + 1;
+				this.mipViews = preGpu.mipViews();
+				preGpu = null; // Ownership transferred to this TextureAtlas.
+				this.warpthread$preComposited = null;
+			} else {
+				if (preGpu != null) {
+					preGpu.close();
+					preGpu = null;
+				}
+				this.createTexture(preparations.width(), preparations.height(), preparations.mipLevel());
+			}
+			this.clearTextureData();
+			this.sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST);
+			this.texturesByName = pre.immutableRegions();
+			this.missingSprite = this.texturesByName.get(MissingTextureAtlasSprite.getLocation());
+			if (this.missingSprite == null) {
+				throw new IllegalStateException(
+					"Atlas '" + this.location + "' (" + this.texturesByName.size() + " sprites) has no missing texture sprite"
+				);
+			}
+			List<TextureAtlasSprite> animated = pre.animatedSprites();
+			int animatedCount = animated.size();
+			int uboStride = Mth.roundToward(SpriteContents.UBO_SIZE, RenderSystem.getDevice().getUniformOffsetAlignment());
+			int spriteUboBytes = uboStride * this.mipLevelCount;
+			List<SpriteContents.AnimationState> animStates = new ArrayList<>(animatedCount);
+			GpuBuffer uboGpuBuffer = null;
+			if (animatedCount > 0) {
+				ByteBuffer uboBuf = MemoryUtil.memAlloc(animatedCount * spriteUboBytes);
+				for (int i = 0; i < animatedCount; i++) {
+					animated.get(i).uploadSpriteUbo(uboBuf, i * spriteUboBytes, this.maxMipLevel, this.width, this.height, uboStride);
+				}
+				uboGpuBuffer = RenderSystem.getDevice().createBuffer(
+					() -> String.valueOf(this.location) + " sprite UBOs",
+					128,
+					uboBuf
+				);
+				for (int i = 0; i < animatedCount; i++) {
+					SpriteContents.AnimationState state = animated.get(i).createAnimationState(
+						uboGpuBuffer.slice((long) i * spriteUboBytes, spriteUboBytes),
+						uboStride
+					);
+					if (state != null) {
+						animStates.add(state);
+					}
+				}
+			}
+			this.spriteUbos = uboGpuBuffer;
+			this.sprites = pre.allSprites();
+			this.animatedTexturesStates = List.copyOf(animStates);
+			if (this.warpthread$preComposited == null) {
+				// GPU texture was already uploaded during idle render-thread time!
+				int uploadedCount = this.sprites.size() - this.animatedTexturesStates.size();
+				if (WarpThreadRuntime.isBootCompleted()) {
+					this.uploadAnimationFrames();
+				} else {
+					this.warpthread$firstDrawPending = true;
+				}
+				long elapsedNanos = System.nanoTime() - t0;
+				AtlasCacheService service = WarpThreadRuntime.atlasCacheService();
+				if (service != null) {
+					service.recordFastUpload(elapsedNanos, uploadedCount);
+				}
+				if (uploadedCount >= 1000) {
+					WarpThread.LOGGER.info(
+						"[WarpThread] FastAtlasUpload (pre-uploaded) adopted {} sprites for {} ({}x{}, mips={}) in {} ms.",
+						uploadedCount, this.location, this.width, this.height, this.mipLevelCount,
+						String.format(Locale.ROOT, "%.1f", elapsedNanos / 1_000_000.0)
+					);
+				}
+			} else {
+				this.uploadInitialContents();
+			}
+			//? if neoforge {
+			/^ClientHooks.onTextureAtlasStitched((TextureAtlas) (Object) this);
+			^///?}
+			ci.cancel();
+		} finally {
+			if (preGpu != null) {
+				preGpu.close();
+			}
+			AtlasPreCompositeCache.PreCompositedAtlas leftover = this.warpthread$preComposited;
+			this.warpthread$preComposited = null;
+			if (leftover != null) {
+				leftover.disposeUnused();
+			}
+		}
+		*///?}
 	}
 
 	@Inject(method = "upload", at = @At("RETURN"))
@@ -76,13 +232,19 @@ public abstract class TextureAtlasMixin {
 		AtlasPreCompositeCache.PreCompositedAtlas leftover = this.warpthread$preComposited;
 		this.warpthread$preComposited = null;
 		if (leftover != null) {
-			AtlasPreCompositeCache.closeImages(leftover.levels());
+			leftover.disposeUnused();
 		}
 	}
 
-	@Inject(method = "cycleAnimationFrames", at = @At("HEAD"))
+	@Inject(method = "cycleAnimationFrames", at = @At("HEAD"), cancellable = true)
 	private void warpthread$drawPendingFirstFrames(CallbackInfo ci) {
 		if (this.warpthread$firstDrawPending) {
+			if (!WarpThreadRuntime.isBootCompleted()) {
+				// Let the large pre-composited texture upload finish asynchronously on the GPU while
+				// resource reload completes on the CPU, instead of stalling glBindFramebuffer mid-reload.
+				ci.cancel();
+				return;
+			}
 			this.warpthread$firstDrawPending = false;
 			this.uploadAnimationFrames();
 		}

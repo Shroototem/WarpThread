@@ -19,8 +19,7 @@ public final class ModBuildOrder {
 	public static final String FILE = ArenaCacheManager.MOD_TIMES_FILE;
 	private static final Logger LOGGER = LoggerFactory.getLogger("warpthread");
 	private static final int MIN_CPUS = 4;
-	/** Java makes new classes one after the other in places, so more mods at once only wait for each other. */
-	private static final int MAX_WORKERS = 8;
+	private static final int MAX_WORKERS = 32;
 	private static final long BASE_NANOS = 1_000_000L;
 	private static final long NANOS_PER_CLASS = 100_000L;
 

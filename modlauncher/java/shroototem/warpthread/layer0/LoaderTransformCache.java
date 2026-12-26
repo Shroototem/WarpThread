@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 //? if forge {
@@ -60,6 +61,11 @@ public final class LoaderTransformCache {
 		IndexedMixinPlugin plugin = mixinPlugin;
 		MixinTargetIndex index = plugin == null ? null : plugin.index();
 		return index == null ? Optional.empty() : Optional.of(index::mayConcern);
+	}
+
+	/** Classes served from Layer 5 bytecode cache (empty on ModLauncher). */
+	public static Set<String> cachedClassNames() {
+		return Set.of();
 	}
 
 	/** The record of loaded classes, or null if there is none. */

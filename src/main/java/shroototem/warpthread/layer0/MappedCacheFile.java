@@ -45,19 +45,24 @@ public final class MappedCacheFile implements AutoCloseable {
 	}
 
 	public byte[] copyBytes(long offset, int length) {
+		byte[] out = new byte[length];
+		copyInto(offset, out, 0, length);
+		return out;
+	}
+
+	public void copyInto(long offset, byte[] dst, int dstOff, int length) {
 		if (offset < 0L || length < 0 || offset > this.byteSize - length) {
 			throw new IndexOutOfBoundsException(
 				"Invalid range [offset=" + offset + ", length=" + length + "] for size " + this.byteSize
 			);
 		}
+		if (length == 0) {
+			return;
+		}
 		this.lock.readLock().lock();
 		try {
 			ensureOpen();
-			byte[] out = new byte[length];
-			if (length > 0) {
-				this.bytes.copy(offset, out, 0, length);
-			}
-			return out;
+			this.bytes.copy(offset, dst, dstOff, length);
 		} finally {
 			this.lock.readLock().unlock();
 		}

@@ -6,6 +6,7 @@ import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -28,6 +29,8 @@ public final class SpriteBankCache {
 	private static final int FLAG_TRANSLUCENT = 2;
 	private static final int FLAG_ANIMATED = 4;
 	private static final int WRITE_BUFFER_BYTES = 256 * 1024;
+	private static final int MAX_THREAD_SCRATCH_BYTES = 256 * 1024;
+	private static final ThreadLocal<byte[]> READ_SCRATCH = new ThreadLocal<>();
 
 
 	public record CachedBankSprite(
@@ -274,44 +277,42 @@ public final class SpriteBankCache {
 			return Optional.empty();
 		}
 		try (MappedCacheFile mapped = cacheManager.openMapped(fileName)) {
-			record TocHeader(String atlasLocation, long packListHash, Map<String, EntryMeta> entries) {
-			}
-			TocHeader toc = mapped.withBytes(seg -> {
+			long fileSize = mapped.byteSize();
+			PreloadedBank result = mapped.withBytes(seg -> {
 				try {
 					BinaryHeader header = BinaryHeader.readFrom(seg);
 					header.validate(
 						BinaryHeader.SPRITE_BANK_MAGIC,
 						BinaryHeader.CURRENT_SCHEMA_VERSION,
 						expectedFingerprint,
-						mapped.byteSize(),
+						fileSize,
 						seg
 					);
-					Cursor c = new Cursor(seg, BinaryHeader.SIZE, mapped.byteSize());
+					Cursor c = new Cursor(seg, BinaryHeader.SIZE, fileSize);
 					String atlasLocation = c.readUtf();
 					long packListHash = c.readLong();
 					int spriteCount = c.readInt();
 					if (spriteCount < 0 || spriteCount > 500_000) {
 						return null;
 					}
-					Map<String, EntryMeta> entries = readTocEntries(c, spriteCount, mapped.byteSize());
-					return entries == null ? null : new TocHeader(atlasLocation, packListHash, entries);
+					List<EntryMeta> entries = readTocEntryList(c, spriteCount, fileSize);
+					if (entries == null) {
+						return null;
+					}
+					ConcurrentHashMap<String, CachedBankSprite> decoded =
+						new ConcurrentHashMap<>((int) (entries.size() / 0.75f) + 1);
+					entries.parallelStream().forEach(meta -> {
+						CachedBankSprite sprite = decodeMetaFromBytes(seg, fileSize, meta);
+						if (sprite != null) {
+							decoded.put(meta.spriteId(), sprite);
+						}
+					});
+					return new PreloadedBank(atlasLocation, packListHash, decoded);
 				} catch (IOException ignored) {
 					return null;
 				}
 			});
-			if (toc == null) {
-				return Optional.empty();
-			}
-			ConcurrentHashMap<String, CachedBankSprite> decoded =
-				new ConcurrentHashMap<>((int) (toc.entries().size() / 0.75f) + 1);
-			Reader reader = new Reader(cacheManager, fileName, mapped, toc.entries());
-			toc.entries().values().parallelStream().forEach(meta -> {
-				CachedBankSprite sprite = reader.decodeMeta(meta);
-				if (sprite != null) {
-					decoded.put(meta.spriteId(), sprite);
-				}
-			});
-			return Optional.of(new PreloadedBank(toc.atlasLocation(), toc.packListHash(), decoded));
+			return Optional.ofNullable(result);
 		} catch (Throwable ignored) {
 			return Optional.empty();
 		} finally {
@@ -340,7 +341,20 @@ public final class SpriteBankCache {
 	}
 
 	private static Map<String, EntryMeta> readTocEntries(Cursor c, int spriteCount, long end) throws IOException {
+		List<EntryMeta> list = readTocEntryList(c, spriteCount, end);
+		if (list == null) {
+			return null;
+		}
 		Map<String, EntryMeta> map = new HashMap<>((int) (spriteCount / 0.75f) + 1);
+		for (int i = 0; i < list.size(); i++) {
+			EntryMeta meta = list.get(i);
+			map.put(meta.spriteId(), meta);
+		}
+		return map;
+	}
+
+	private static List<EntryMeta> readTocEntryList(Cursor c, int spriteCount, long end) throws IOException {
+		List<EntryMeta> list = new ArrayList<>(spriteCount);
 		for (int i = 0; i < spriteCount; i++) {
 			String spriteId = c.readUtf();
 			long dataOffset = c.readLong();
@@ -362,13 +376,78 @@ public final class SpriteBankCache {
 			if ((flags & FLAG_ANIMATED) != 0 && (animOffset < BinaryHeader.SIZE || animOffset >= end)) {
 				return null;
 			}
-			map.put(spriteId, new EntryMeta(
+			list.add(new EntryMeta(
 				spriteId, dataOffset, compLen, uncompLen,
 				frameW, frameH, origW, origH,
 				flags, mipStrategyOrd, alphaCutoffBias, animOffset
 			));
 		}
-		return map;
+		return list;
+	}
+
+	private static CachedBankSprite decodeMetaFromBytes(CacheBytes seg, long fileSize, EntryMeta meta) {
+		try {
+			int compLen = meta.compressedMip0Len();
+			byte[] compressed;
+			if (compLen <= MAX_THREAD_SCRATCH_BYTES) {
+				compressed = READ_SCRATCH.get();
+				if (compressed == null || compressed.length < compLen) {
+					int cap = compLen <= 4096 ? 4096 : Integer.highestOneBit(compLen - 1) << 1;
+					compressed = new byte[cap];
+					READ_SCRATCH.set(compressed);
+				}
+			} else {
+				compressed = new byte[compLen];
+			}
+			if (compLen > 0) {
+				seg.copy(meta.dataOffset(), compressed, 0, compLen);
+			}
+			byte[] mip0 = Lz4BlockCodec.decompress(compressed, 0, compLen, meta.uncompressedMip0Len());
+			AtlasCacheData.CachedAnimationData anim = null;
+			if ((meta.flags() & FLAG_ANIMATED) != 0 && meta.animOffset() >= BinaryHeader.SIZE) {
+				anim = readAnimationFromBytes(seg, fileSize, meta.animOffset());
+			}
+			return new CachedBankSprite(
+				meta.spriteId(),
+				meta.frameWidth(),
+				meta.frameHeight(),
+				meta.origWidth(),
+				meta.origHeight(),
+				(meta.flags() & FLAG_TRANSPARENT) != 0,
+				(meta.flags() & FLAG_TRANSLUCENT) != 0,
+				meta.mipStrategyOrdinal(),
+				meta.alphaCutoffBias(),
+				anim,
+				mip0
+			);
+		} catch (Throwable ignored) {
+			return null;
+		}
+	}
+
+	private static AtlasCacheData.CachedAnimationData readAnimationFromBytes(
+		CacheBytes seg,
+		long fileSize,
+		long offset
+	) throws IOException {
+		if (offset < BinaryHeader.SIZE || fileSize - offset < 9L) {
+			throw new IOException("Truncated sprite bank animation header");
+		}
+		int frameRowSize = seg.getInt(offset);
+		boolean interpolate = seg.getByte(offset + 4L) != 0;
+		int frameCount = seg.getInt(offset + 5L);
+		if (frameCount < 0 || frameCount > 100_000 || fileSize - (offset + 9L) < (long) frameCount * 8L) {
+			throw new IOException("Invalid sprite bank animation frame count: " + frameCount);
+		}
+		int[] indices = new int[frameCount];
+		int[] times = new int[frameCount];
+		long pos = offset + 9L;
+		for (int i = 0; i < frameCount; i++) {
+			indices[i] = seg.getInt(pos);
+			times[i] = seg.getInt(pos + 4L);
+			pos += 8L;
+		}
+		return new AtlasCacheData.CachedAnimationData(frameRowSize, interpolate, indices, times);
 	}
 
 	public static final class Reader implements AutoCloseable {
@@ -404,8 +483,20 @@ public final class SpriteBankCache {
 
 		private CachedBankSprite decodeMeta(EntryMeta meta) {
 			try {
-				byte[] compressed = this.mappedFile.copyBytes(meta.dataOffset(), meta.compressedMip0Len());
-				byte[] mip0 = Lz4BlockCodec.decompress(compressed, meta.uncompressedMip0Len());
+				int compLen = meta.compressedMip0Len();
+				byte[] compressed;
+				if (compLen <= MAX_THREAD_SCRATCH_BYTES) {
+					compressed = READ_SCRATCH.get();
+					if (compressed == null || compressed.length < compLen) {
+						int cap = compLen <= 4096 ? 4096 : Integer.highestOneBit(compLen - 1) << 1;
+						compressed = new byte[cap];
+						READ_SCRATCH.set(compressed);
+					}
+					this.mappedFile.copyInto(meta.dataOffset(), compressed, 0, compLen);
+				} else {
+					compressed = this.mappedFile.copyBytes(meta.dataOffset(), compLen);
+				}
+				byte[] mip0 = Lz4BlockCodec.decompress(compressed, 0, compLen, meta.uncompressedMip0Len());
 				AtlasCacheData.CachedAnimationData anim = null;
 				if ((meta.flags() & FLAG_ANIMATED) != 0 && meta.animOffset() >= BinaryHeader.SIZE) {
 					anim = readAnimationAt(meta.animOffset());

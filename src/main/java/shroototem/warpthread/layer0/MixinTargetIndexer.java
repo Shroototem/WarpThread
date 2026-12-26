@@ -73,6 +73,14 @@ final class MixinTargetIndexer {
 	}
 
 	private MixinTargetIndex tryBuildIndex() {
+		try {
+			if (this.transformedCount.getInt(this.processor) == 0) {
+				return null;
+			}
+		} catch (IllegalAccessException e) {
+			this.unavailable = true;
+			return null;
+		}
 		synchronized (this.lock) {
 			if (this.index != null || this.unavailable) {
 				return this.index;

@@ -14,9 +14,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.concurrent.locks.LockSupport;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.FieldVisitor;
@@ -36,7 +39,13 @@ import shroototem.warpthread.layer0.ModpackFingerprint;
 public final class PostMixinBytecodeCache implements AutoCloseable {
 	private static final int INDEX_HEADER_SIZE = 12;
 	private static final int RECORD_SIZE = 32;
-	private static final long MAX_UNCOMPRESSED_TOTAL_BYTES = 64L * 1024L * 1024L;
+	private static final long MAX_UNCOMPRESSED_TOTAL_BYTES = 96L * 1024L * 1024L;
+	private static final int MAX_PENDING_ASYNC_RECORDS = 4096;
+	private static final int MAX_THREAD_SCRATCH_BYTES = 256 * 1024;
+	private static final ThreadLocal<byte[]> LOOKUP_SCRATCH = new ThreadLocal<>();
+
+	private record PendingRecord(String className, byte[] preBytes, byte[] postBytes) {
+	}
 
 	private final ArenaCacheManager cacheManager;
 	private final ModpackFingerprint combinedFingerprint;
@@ -47,6 +56,11 @@ public final class PostMixinBytecodeCache implements AutoCloseable {
 	private volatile MappedCacheFile mappedFile;
 	private volatile Map<String, CacheRecord> indexMap = Map.of();
 	private final ConcurrentHashMap<String, RecordedEntry> recordedEntries = new ConcurrentHashMap<>();
+	private final ConcurrentLinkedQueue<PendingRecord> pendingQueue = new ConcurrentLinkedQueue<>();
+	private final AtomicInteger pendingCount = new AtomicInteger(0);
+	private final AtomicBoolean recorderStarted = new AtomicBoolean(false);
+	private volatile boolean stopRecording = false;
+	private volatile Thread recorderThread;
 	private final AtomicLong recordedUncompressedBytes = new AtomicLong(0L);
 	private final AtomicBoolean dirty = new AtomicBoolean(false);
 	private final AtomicBoolean closed = new AtomicBoolean(false);
@@ -207,18 +221,22 @@ public final class PostMixinBytecodeCache implements AutoCloseable {
 		if (this.closed.get() || className == null || preMixinBytes == null) {
 			return null;
 		}
-		String normalized = className.replace('/', '.');
-		if (isExcluded(normalized)) {
-			this.excludedSkips.increment();
+		Map<String, CacheRecord> index = this.indexMap;
+		if (index.isEmpty()) {
 			return null;
 		}
 		MappedCacheFile mapped = this.mappedFile;
 		if (mapped == null || !mapped.isOpen()) {
 			return null;
 		}
-		CacheRecord rec = this.indexMap.get(normalized);
+		String normalized = className.indexOf('/') >= 0 ? className.replace('/', '.') : className;
+		CacheRecord rec = index.get(normalized);
 		if (rec == null) {
 			this.cacheMisses.increment();
+			return null;
+		}
+		if (isExcluded(normalized)) {
+			this.excludedSkips.increment();
 			return null;
 		}
 		if (preMixinBytes.length != rec.inputLength()
@@ -227,8 +245,20 @@ public final class PostMixinBytecodeCache implements AutoCloseable {
 			return null;
 		}
 		try {
-			byte[] comp = mapped.copyBytes(rec.absoluteDataOffset(), rec.compressedLength());
-			byte[] out = Lz4BlockCodec.decompress(comp, rec.uncompressedLength());
+			int compLen = rec.compressedLength();
+			byte[] comp;
+			if (compLen <= MAX_THREAD_SCRATCH_BYTES) {
+				comp = LOOKUP_SCRATCH.get();
+				if (comp == null || comp.length < compLen) {
+					int cap = compLen <= 4096 ? 4096 : Integer.highestOneBit(compLen - 1) << 1;
+					comp = new byte[cap];
+					LOOKUP_SCRATCH.set(comp);
+				}
+				mapped.copyInto(rec.absoluteDataOffset(), comp, 0, compLen);
+			} else {
+				comp = mapped.copyBytes(rec.absoluteDataOffset(), compLen);
+			}
+			byte[] out = Lz4BlockCodec.decompress(comp, 0, compLen, rec.uncompressedLength());
 			if (!hasValidClassMagic(out)) {
 				this.cacheMisses.increment();
 				return null;
@@ -238,6 +268,88 @@ public final class PostMixinBytecodeCache implements AutoCloseable {
 		} catch (IOException | RuntimeException ignored) {
 			this.cacheMisses.increment();
 			return null;
+		}
+	}
+
+	/**
+	 * Queues a transformed class for background safety inspection and LZ4 compression so cold class loading
+	 * does not pay ASM/compression CPU on the critical thread.
+	 */
+	public void recordTransformedAsync(String className, byte[] preMixinBytes, byte[] postMixinBytes) {
+		if (this.closed.get() || this.stopRecording || className == null || preMixinBytes == null || postMixinBytes == null) {
+			return;
+		}
+		if (postMixinBytes == preMixinBytes || !hasValidClassMagic(postMixinBytes)) {
+			return;
+		}
+		String normalized = className.replace('/', '.');
+		if (normalized.contains("$$")
+			|| isExcluded(normalized)
+			|| this.recordedEntries.containsKey(normalized)
+			|| this.indexMap.containsKey(normalized)) {
+			return;
+		}
+		if (this.recordedUncompressedBytes.get() >= MAX_UNCOMPRESSED_TOTAL_BYTES) {
+			return;
+		}
+		if (this.pendingCount.incrementAndGet() > MAX_PENDING_ASYNC_RECORDS) {
+			this.pendingCount.decrementAndGet();
+			return;
+		}
+		this.pendingQueue.offer(new PendingRecord(normalized, preMixinBytes, postMixinBytes));
+		ensureRecorderStarted();
+		Thread worker = this.recorderThread;
+		if (worker != null) {
+			LockSupport.unpark(worker);
+		}
+	}
+
+	private void ensureRecorderStarted() {
+		if (!this.recorderStarted.compareAndSet(false, true)) {
+			return;
+		}
+		Thread worker = new Thread(() -> {
+			while (!this.closed.get()) {
+				PendingRecord item = this.pendingQueue.poll();
+				if (item != null) {
+					this.pendingCount.decrementAndGet();
+					try {
+						recordTransformed(item.className(), item.preBytes(), item.postBytes());
+					} catch (Throwable ignored) {
+						// Never let background recording disrupt startup.
+					}
+					continue;
+				}
+				if (this.stopRecording) {
+					break;
+				}
+				LockSupport.parkNanos(5_000_000L);
+			}
+		}, "WarpThread-BytecodeRecorder");
+		worker.setDaemon(true);
+		worker.setPriority(Thread.MIN_PRIORITY);
+		this.recorderThread = worker;
+		worker.start();
+	}
+
+	private void drainAsyncRecorder() {
+		this.stopRecording = true;
+		Thread worker = this.recorderThread;
+		if (worker != null) {
+			LockSupport.unpark(worker);
+			try {
+				worker.join(10_000L);
+			} catch (InterruptedException ignored) {
+				Thread.currentThread().interrupt();
+			}
+		}
+		PendingRecord item;
+		while (!this.closed.get() && (item = this.pendingQueue.poll()) != null) {
+			this.pendingCount.decrementAndGet();
+			try {
+				recordTransformed(item.className(), item.preBytes(), item.postBytes());
+			} catch (Throwable ignored) {
+			}
 		}
 	}
 
@@ -598,10 +710,13 @@ public final class PostMixinBytecodeCache implements AutoCloseable {
 	}
 
 	public void flushAsync() {
-		if (!this.dirty.get()) {
+		if (!this.dirty.get() && this.pendingQueue.isEmpty() && !this.recorderStarted.get()) {
 			return;
 		}
-		Thread writer = new Thread(this::flushIfDirty, "WarpThread-BytecodeCacheWriter");
+		Thread writer = new Thread(() -> {
+			drainAsyncRecorder();
+			flushIfDirty();
+		}, "WarpThread-BytecodeCacheWriter");
 		writer.setDaemon(true);
 		writer.setPriority(Thread.MIN_PRIORITY);
 		writer.start();
@@ -656,6 +771,12 @@ public final class PostMixinBytecodeCache implements AutoCloseable {
 	@Override
 	public void close() {
 		this.closed.set(true);
+		this.stopRecording = true;
+		this.pendingQueue.clear();
+		Thread worker = this.recorderThread;
+		if (worker != null) {
+			LockSupport.unpark(worker);
+		}
 		this.mappedFile = null;
 		this.indexMap = Map.of();
 		this.cacheManager.closeMapping(ArenaCacheManager.BYTECODE_CACHE_FILE);

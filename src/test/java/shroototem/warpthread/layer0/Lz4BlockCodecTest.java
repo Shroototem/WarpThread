@@ -33,6 +33,26 @@ class Lz4BlockCodecTest {
 		byte[] random = new byte[256 * 1024];
 		new Random(123456L).nextBytes(random);
 		assertRoundTrip(random);
+
+		// Single-byte RLE (offset == 1) and small overlapping periods (offset == 2..7).
+		for (int period = 1; period <= 7; period++) {
+			byte[] periodic = new byte[16 * 1024 + period];
+			for (int i = 0; i < periodic.length; i++) {
+				periodic[i] = (byte) (0x30 + (i % period));
+			}
+			assertRoundTrip(periodic);
+		}
+
+		// Repeated calls on the same thread exercise hash-table reuse without stale hits.
+		Random rng = new Random(99L);
+		for (int i = 0; i < 64; i++) {
+			byte[] slice = new byte[64 + i * 37];
+			rng.nextBytes(slice);
+			for (int j = 0; j < slice.length / 2; j++) {
+				slice[j] = (byte) (i & 0xFF);
+			}
+			assertRoundTrip(slice);
+		}
 	}
 
 	@Test
@@ -45,6 +65,19 @@ class Lz4BlockCodecTest {
 		assertThrows(IOException.class, () -> Lz4BlockCodec.decompress(truncated, payload.length));
 		assertThrows(IOException.class, () -> Lz4BlockCodec.decompress(compressed, payload.length + 10));
 		assertThrows(IOException.class, () -> Lz4BlockCodec.decompress(new byte[]{1, 2}, 0));
+	}
+
+	@Test
+	void roundTripsRepeatingPatternsOfVariousOffsets() throws IOException {
+		for (int period : new int[]{1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 16, 17, 32, 64}) {
+			for (int totalLen : new int[]{period, period + 4, 15, 16, 17, 31, 32, 33, 64, 128, 1024, 4097}) {
+				byte[] src = new byte[totalLen];
+				for (int i = 0; i < totalLen; i++) {
+					src[i] = (byte) ((i % period) * 37 + 11);
+				}
+				assertRoundTrip(src);
+			}
+		}
 	}
 
 	private static void assertRoundTrip(byte[] data) throws IOException {

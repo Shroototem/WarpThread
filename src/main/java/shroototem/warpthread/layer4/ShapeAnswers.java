@@ -69,5 +69,6 @@ public final class ShapeAnswers {
 	/** Gives the memory back. From here on the game works everything out by itself again. */
 	public static void close() {
 		current = null;
+		ShapeJoinCache.close();
 	}
 }

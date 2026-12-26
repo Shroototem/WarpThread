@@ -1,6 +1,8 @@
 package shroototem.warpthread.client.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
@@ -10,6 +12,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import net.minecraft.client.renderer.texture.SpriteContents;
 import net.minecraft.client.renderer.texture.SpriteLoader;
 import net.minecraft.client.renderer.texture.atlas.SpriteResourceLoader;
+import net.minecraft.client.renderer.texture.atlas.SpriteSource;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.metadata.MetadataSectionType;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -26,6 +29,7 @@ import shroototem.warpthread.client.layer2.AtlasPreCompositeCache;
 import shroototem.warpthread.client.layer2.ClientAtlasCacheBridge;
 import shroototem.warpthread.client.layer2.ClientSpriteBankBridge;
 import shroototem.warpthread.client.layer2.PackListHash;
+import shroototem.warpthread.layer0.Clamp;
 import shroototem.warpthread.layer0.LayerId;
 import shroototem.warpthread.layer0.UnlessReplaced;
 import shroototem.warpthread.layer2.AtlasCacheData;
@@ -62,6 +66,52 @@ public abstract class SpriteLoaderMixin {
 		Executor executor,
 		Set<MetadataSectionType<?>> additionalMetadata
 	);
+
+	//? if >=26.1 {
+	/**
+	 * Replaces 70k+ per-sprite {@code CompletableFuture.supplyAsync} + {@code Util.sequence} binary-tree nodes
+	 * with dynamic work-stealing batches of 16 on the same reload executor, avoiding both future-tree overhead
+	 * and static-chunk tail stragglers while preserving exact result order.
+	 */
+	@Inject(method = "runSpriteSuppliers", at = @At("HEAD"), cancellable = true, require = 0)
+	private static void warpthread$chunkedRunSpriteSuppliers(
+		SpriteResourceLoader spriteResourceLoader,
+		List<SpriteSource.Loader> suppliers,
+		Executor executor,
+		CallbackInfoReturnable<CompletableFuture<List<SpriteContents>>> cir
+	) {
+		int size = suppliers.size();
+		if (size < 256 || !WarpThreadRuntime.layerState().isEnabled(LayerId.LAYER_2_ATLAS)) {
+			return;
+		}
+		final int batch = 16;
+		int cpus = Runtime.getRuntime().availableProcessors();
+		int workerCount = Clamp.of(cpus, 4, Math.min(24, (size + batch - 1) / batch));
+		SpriteContents[] results = new SpriteContents[size];
+		AtomicInteger cursor = new AtomicInteger(0);
+		CompletableFuture<?>[] tasks = new CompletableFuture<?>[workerCount];
+		Runnable worker = () -> {
+			for (int start = cursor.getAndAdd(batch); start < size; start = cursor.getAndAdd(batch)) {
+				int end = Math.min(start + batch, size);
+				for (int i = start; i < end; i++) {
+					results[i] = suppliers.get(i).get(spriteResourceLoader);
+				}
+			}
+		};
+		for (int w = 0; w < workerCount; w++) {
+			tasks[w] = CompletableFuture.runAsync(worker, executor);
+		}
+		cir.setReturnValue(CompletableFuture.allOf(tasks).thenApply(v -> {
+			List<SpriteContents> list = new ArrayList<>(size);
+			for (SpriteContents sprite : results) {
+				if (sprite != null) {
+					list.add(sprite);
+				}
+			}
+			return list;
+		}));
+	}
+	//?}
 
 	@Inject(method = "loadAndStitch", at = @At("HEAD"), cancellable = true)
 	private void warpthread$tryLoadCachedAtlas(
@@ -114,9 +164,9 @@ public abstract class SpriteLoaderMixin {
 						atlasKey, "cached", String.format(Locale.ROOT, "%.1f", elapsedMs),
 						spriteCount, prep.width(), prep.height());
 				}
-				if (spriteCount >= 1000) {
+				if (spriteCount >= 64 || (long) prep.width() * prep.height() >= 1024L * 1024L) {
 					CompletableFuture<Void> readyWithPreComp = prep.readyForUpload()
-						.thenRunAsync(() -> AtlasPreCompositeCache.preCompositeIfEligible(prep), executor);
+						.thenRunAsync(() -> AtlasPreCompositeCache.preCompositeIfEligible(prep, this.location), executor);
 					return CompletableFuture.completedFuture(new SpriteLoader.Preparations(
 						prep.width(),
 						prep.height(),
@@ -290,7 +340,7 @@ public abstract class SpriteLoaderMixin {
 					WarpThread.LOGGER.warn("[WarpThread] Failed snapshotting atlas {} for cache: {}",
 						atlasKey, t.getMessage());
 				}
-				AtlasPreCompositeCache.preCompositeIfEligible(prep);
+				AtlasPreCompositeCache.preCompositeIfEligible(prep, this.location);
 			}, executor);
 			return new SpriteLoader.Preparations(
 				prep.width(),

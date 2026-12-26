@@ -33,6 +33,7 @@ public final class ClassPreloader {
 	private static final int MIN_CPUS = 4;
 	private static final int MIN_CPUS_FOR_LINKING = 8;
 	private static final int LINK_WORKERS = 2;
+	private static final int WORK_CHUNK = 64;
 	private static final long LINK_WAIT_NANOS = 200_000L;
 
 	private final ArenaCacheManager cacheManager;
@@ -67,16 +68,19 @@ public final class ClassPreloader {
 			// Without the index every class has to go through Mixin's lock and loading ahead only gets in the way.
 			Optional<Predicate<String>> changedByMixin = LoaderTransformCache.mixinTargets();
 			if (!order.isEmpty() && changedByMixin.isPresent()) {
-				preload(order, changedByMixin.get(), loader, Clamp.of(cpus / 4, 1, 4));
+				preload(order, changedByMixin.get(), loader, Clamp.of(cpus / 3, 2, 8));
 			}
 		});
 	}
 
 	private void preload(List<String> order, Predicate<String> changedByMixin, ClassLoader loader, int plainWorkers) {
+		Set<String> cached = LoaderTransformCache.cachedClassNames();
 		List<String> mixed = new ArrayList<>();
 		List<String> plain = new ArrayList<>(order.size());
 		for (String name : order) {
-			(changedByMixin.test(name) ? mixed : plain).add(name);
+			// Classes served from Layer 5 bytecode cache do not touch Mixin's lock and load safely in parallel.
+			boolean needsMixinLock = changedByMixin.test(name) && !cached.contains(name);
+			(needsMixinLock ? mixed : plain).add(name);
 		}
 		long start = System.nanoTime();
 		AtomicInteger running = new AtomicInteger(plainWorkers + 1);
@@ -104,35 +108,44 @@ public final class ClassPreloader {
 	}
 
 	private void loadAll(List<String> names, AtomicInteger cursor, ClassLoader loader) {
-		for (int i = cursor.getAndIncrement(); i < names.size() && !this.stopped; i = cursor.getAndIncrement()) {
-			try {
-				Class.forName(names.get(i), false, loader);
-				this.loadedCount.increment();
-			} catch (ClassNotFoundException ignored) {
-				this.gone.add(names.get(i));
-				this.failedCount.increment();
-			} catch (Error | RuntimeException ignored) {
-				// Whoever really needs the class gets the same error again.
-				this.failedCount.increment();
+		int size = names.size();
+		for (int start = cursor.getAndAdd(WORK_CHUNK); start < size && !this.stopped; start = cursor.getAndAdd(WORK_CHUNK)) {
+			int end = Math.min(start + WORK_CHUNK, size);
+			for (int i = start; i < end && !this.stopped; i++) {
+				String name = names.get(i);
+				try {
+					Class.forName(name, false, loader);
+					this.loadedCount.increment();
+				} catch (ClassNotFoundException ignored) {
+					this.gone.add(name);
+					this.failedCount.increment();
+				} catch (Error | RuntimeException ignored) {
+					// Whoever really needs the class gets the same error again.
+					this.failedCount.increment();
+				}
+				this.handled.add(name);
 			}
-			this.handled.add(names.get(i));
 		}
 	}
 
 	private void linkAll(List<String> names, AtomicInteger cursor, ClassLoader loader) {
-		for (int i = cursor.getAndIncrement(); i < names.size(); i = cursor.getAndIncrement()) {
-			String name = names.get(i);
-			while (!this.handled.contains(name) && !this.stopped) {
-				LockSupport.parkNanos(LINK_WAIT_NANOS);
-			}
-			if (this.stopped) {
-				return;
-			}
-			try {
-				// Asking for the constructors links the class but does not initialize it.
-				Class.forName(name, false, loader).getConstructors();
-			} catch (ClassNotFoundException | Error | RuntimeException ignored) {
-				// Whoever really needs the class gets the same error again.
+		int size = names.size();
+		for (int start = cursor.getAndAdd(WORK_CHUNK); start < size && !this.stopped; start = cursor.getAndAdd(WORK_CHUNK)) {
+			int end = Math.min(start + WORK_CHUNK, size);
+			for (int i = start; i < end; i++) {
+				String name = names.get(i);
+				while (!this.handled.contains(name) && !this.stopped) {
+					LockSupport.parkNanos(LINK_WAIT_NANOS);
+				}
+				if (this.stopped) {
+					return;
+				}
+				try {
+					// Asking for the constructors links the class but does not initialize it.
+					Class.forName(name, false, loader).getConstructors();
+				} catch (ClassNotFoundException | Error | RuntimeException ignored) {
+					// Whoever really needs the class gets the same error again.
+				}
 			}
 		}
 	}

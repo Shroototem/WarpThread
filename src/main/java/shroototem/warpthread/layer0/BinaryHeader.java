@@ -15,7 +15,7 @@ public record BinaryHeader(
 	int flags
 ) {
 	public static final int SIZE = 40;
-	public static final int CURRENT_SCHEMA_VERSION = 1;
+	public static final int CURRENT_SCHEMA_VERSION = 2;
 	public static final int VFS_MAGIC = 0x57545646;            // "WTVF"
 	public static final int HOT_ASSETS_MAGIC = 0x57544841;     // "WTHA"
 	public static final int ATLAS_MAGIC = 0x57544154;          // "WTAT"

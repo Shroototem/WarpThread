@@ -1,15 +1,19 @@
 package shroototem.warpthread.client.mixin;
 
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.function.BiFunction;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
+import net.minecraft.client.renderer.item.ClientItem;
+import net.minecraft.client.renderer.item.ItemModel;
 import net.minecraft.client.resources.model.ModelBakery;
 import net.minecraft.client.resources.model.ModelManager;
 import net.minecraft.client.resources.model.sprite.MaterialBaker;
 import net.minecraft.client.resources.model.sprite.SpriteGetter;
+import net.minecraft.resources.Identifier;
 import net.minecraft.util.thread.ParallelMapTransform;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Final;
@@ -23,10 +27,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import shroototem.warpthread.WarpThreadRuntime;
 import shroototem.warpthread.client.layer4.ClientModelCacheBridge;
 import shroototem.warpthread.client.layer4.LazyBlockStateModelMap;
+import shroototem.warpthread.client.layer4.LazyItemModelMap;
 import shroototem.warpthread.layer0.UnlessReplaced;
 import shroototem.warpthread.layer4.ModelBinaryCache;
 
-@Mixin(ModelBakery.class)
+@Mixin(value = ModelBakery.class, priority = 500)
 public abstract class ModelBakeryMixin {
 	@Shadow
 	@Final
@@ -91,5 +96,38 @@ public abstract class ModelBakeryMixin {
 			.thenApply(bakedEager -> new LazyBlockStateModelMap(
 				bakedEager, deferred, bakerFn, materialBaker, this.sprites, cache
 			));
+	}
+
+	@Redirect(
+		method = "bakeModels",
+		at = @At(
+			value = UnlessReplaced.INVOKE,
+			target = "Lnet/minecraft/util/thread/ParallelMapTransform;schedule(Ljava/util/Map;Ljava/util/function/BiFunction;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;",
+			ordinal = 1
+		),
+		require = 0
+	)
+	private CompletableFuture<Map<Identifier, ItemModel>> warpthread$lazyBakeItemModels(
+		Map<Identifier, ClientItem> clientInfos,
+		BiFunction<Identifier, ClientItem, ItemModel> bakerFn,
+		Executor executor
+	) {
+		if (!WarpThreadRuntime.mayBakeModelsOnDemand(ModelBakery.class, ModelManager.class)) {
+			return ParallelMapTransform.schedule(clientInfos, bakerFn, executor);
+		}
+		Map<Identifier, ClientItem> eager = new HashMap<>();
+		Map<Identifier, ClientItem> deferred = new HashMap<>(clientInfos.size());
+		for (Map.Entry<Identifier, ClientItem> entry : clientInfos.entrySet()) {
+			if (LazyItemModelMap.isStandardDeferrableItem(entry.getValue())) {
+				deferred.put(entry.getKey(), entry.getValue());
+			} else {
+				eager.put(entry.getKey(), entry.getValue());
+			}
+		}
+		if (deferred.isEmpty()) {
+			return ParallelMapTransform.schedule(clientInfos, bakerFn, executor);
+		}
+		return ParallelMapTransform.schedule(eager, bakerFn, executor)
+			.thenApply(bakedEager -> new LazyItemModelMap(bakedEager, deferred, bakerFn));
 	}
 }

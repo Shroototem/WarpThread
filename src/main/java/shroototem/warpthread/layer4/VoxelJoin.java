@@ -95,6 +95,9 @@ public final class VoxelJoin {
 		private final int[] z;
 		private final int side;
 		private final int words;
+		private final boolean monotonic;
+		private final int[] zStart;
+		private final int[] zEnd;
 		/** The first column is empty and stands for everything outside of the shape. */
 		private final long[] bits;
 		private final boolean[] ready;
@@ -106,6 +109,27 @@ public final class VoxelJoin {
 			this.words = words;
 			this.bits = new long[(cells.xSize * cells.ySize + 1) * words];
 			this.ready = new boolean[cells.xSize * cells.ySize];
+			int[] starts = new int[cells.zSize];
+			int[] ends = new int[cells.zSize];
+			java.util.Arrays.fill(starts, -1);
+			boolean mono = true;
+			for (int zr = side, r = 0; zr < z.length; zr += 2, r++) {
+				int cell = z[zr];
+				if (cell >= 0 && cell < cells.zSize) {
+					if (starts[cell] < 0) {
+						starts[cell] = r;
+						ends[cell] = r + 1;
+					} else if (ends[cell] == r) {
+						ends[cell] = r + 1;
+					} else {
+						mono = false;
+						break;
+					}
+				}
+			}
+			this.monotonic = mono;
+			this.zStart = starts;
+			this.zEnd = ends;
 		}
 
 		private int find(int x, int y) {
@@ -117,17 +141,67 @@ public final class VoxelJoin {
 			if (!this.ready[column]) {
 				this.ready[column] = true;
 				int start = column * this.cells.zSize;
+				int end = start + this.cells.zSize;
 				int next = this.cells.full.nextSetBit(start);
-				if (next >= 0 && next < start + this.cells.zSize) {
-					for (int zr = this.side; zr < this.z.length; zr += 2) {
-						int cell = this.z[zr];
-						if (cell >= 0 && cell < this.cells.zSize && this.cells.full.get(start + cell)) {
-							this.bits[at + (zr >> 7)] |= 1L << (zr >> 1);
+				if (next >= 0 && next < end) {
+					if (this.monotonic) {
+						while (next >= 0 && next < end) {
+							int clear = this.cells.full.nextClearBit(next);
+							if (clear > end) {
+								clear = end;
+							}
+							int runLo = -1;
+							int runHi = -1;
+							for (int cell = next - start, limit = clear - start; cell < limit; cell++) {
+								int lo = this.zStart[cell];
+								if (lo < 0) {
+									continue;
+								}
+								int hi = this.zEnd[cell];
+								if (runLo < 0) {
+									runLo = lo;
+									runHi = hi;
+								} else if (lo == runHi) {
+									runHi = hi;
+								} else {
+									setBitRange(at, runLo, runHi);
+									runLo = lo;
+									runHi = hi;
+								}
+							}
+							if (runLo >= 0) {
+								setBitRange(at, runLo, runHi);
+							}
+							if (clear >= end) {
+								break;
+							}
+							next = this.cells.full.nextSetBit(clear);
+						}
+					} else {
+						for (int zr = this.side; zr < this.z.length; zr += 2) {
+							int cell = this.z[zr];
+							if (cell >= 0 && cell < this.cells.zSize && this.cells.full.get(start + cell)) {
+								this.bits[at + (zr >> 7)] |= 1L << (zr >> 1);
+							}
 						}
 					}
 				}
 			}
 			return at;
+		}
+
+		private void setBitRange(int at, int lo, int hi) {
+			int firstWord = lo >>> 6;
+			int lastWord = (hi - 1) >>> 6;
+			if (firstWord == lastWord) {
+				this.bits[at + firstWord] |= (~0L << lo) & (~0L >>> -hi);
+			} else {
+				this.bits[at + firstWord] |= ~0L << lo;
+				for (int w = firstWord + 1; w < lastWord; w++) {
+					this.bits[at + w] = ~0L;
+				}
+				this.bits[at + lastWord] |= ~0L >>> -hi;
+			}
 		}
 	}
 

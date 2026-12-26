@@ -18,6 +18,10 @@ class FixedNameClassProcessor implements ClassProcessor {
 		this.name = name;
 	}
 
+	ClassProcessor delegate() {
+		return this.delegate;
+	}
+
 	@Override
 	public ProcessorName name() {
 		return this.name;

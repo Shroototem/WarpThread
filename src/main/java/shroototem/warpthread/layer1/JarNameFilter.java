@@ -39,15 +39,27 @@ final class JarNameFilter {
 	static JarNameFilter withFolders(JarFile jar) {
 		JarNameFilter filter = new JarNameFilter(jar.size());
 		Enumeration<JarEntry> entries = jar.entries();
+		String lastDir = "";
 		while (entries.hasMoreElements()) {
 			String name = entries.nextElement().getName();
-			String path = name.endsWith("/") ? name.substring(0, name.length() - 1) : name;
+			int len = name.length();
+			boolean isDir = len > 0 && name.charAt(len - 1) == '/';
+			String path = isDir ? name.substring(0, len - 1) : name;
 			if (!FilteredModuleReader.checkPlain(path)) {
 				return null;
 			}
 			filter.add(name);
-			for (int end = path.length(); end > 0; end = path.lastIndexOf('/', end - 1)) {
-				filter.put(path.substring(0, end));
+			int dirEnd = isDir ? path.length() : path.lastIndexOf('/');
+			if (dirEnd <= 0) {
+				continue;
+			}
+			if (dirEnd == lastDir.length() && path.regionMatches(0, lastDir, 0, dirEnd)) {
+				continue;
+			}
+			String dir = dirEnd == path.length() ? path : path.substring(0, dirEnd);
+			lastDir = dir;
+			for (int end = dir.length(); end > 0; end = dir.lastIndexOf('/', end - 1)) {
+				filter.put(end == dir.length() ? dir : dir.substring(0, end));
 			}
 		}
 		return filter;
