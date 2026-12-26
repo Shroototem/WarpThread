@@ -7,6 +7,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import shroototem.warpthread.WarpThreadRuntime;
 import shroototem.warpthread.layer0.LayerId;
+import shroototem.warpthread.layer0.UnlessReplaced;
 import shroototem.warpthread.layer2.LazyBlockStateStats;
 
 @Mixin(value = Blocks.class, priority = 500)
@@ -14,7 +15,7 @@ public abstract class BlocksMixin {
 	@Redirect(
 		method = "<clinit>",
 		at = @At(
-			value = "INVOKE",
+			value = UnlessReplaced.INVOKE,
 			target = "Lnet/minecraft/world/level/block/state/BlockState;initCache()V"
 		),
 		require = 0

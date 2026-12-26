@@ -11,6 +11,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import shroototem.warpthread.WarpThreadRuntime;
+import shroototem.warpthread.layer0.UnlessReplaced;
 
 @Mixin(DataFixers.class)
 public abstract class DataFixersMixin {
@@ -31,7 +32,7 @@ public abstract class DataFixersMixin {
 	/*@ModifyArg(
 		method = "createFixerUpper",
 		at = @At(
-			value = "INVOKE",
+			value = UnlessReplaced.INVOKE,
 			//? if >=1.19.4 {
 			target = "Lcom/mojang/datafixers/DataFixerBuilder;buildOptimized(Ljava/util/Set;Ljava/util/concurrent/Executor;)Lcom/mojang/datafixers/DataFixer;",
 			//?} else

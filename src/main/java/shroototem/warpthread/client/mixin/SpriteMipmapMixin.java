@@ -9,6 +9,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import shroototem.warpthread.WarpThreadRuntime;
 import shroototem.warpthread.layer0.GameLoader;
 import shroototem.warpthread.layer0.LayerId;
+import shroototem.warpthread.layer0.UnlessReplaced;
 
 /** Makes the smaller copies of the textures on several threads. */
 @Mixin(value = SpriteLoader.class, priority = 500)
@@ -23,7 +24,7 @@ public abstract class SpriteMipmapMixin {
 		method = "lambda$stitch$2(Ljava/util/Map;I)V",
 		//?}
 		at = @At(
-			value = "INVOKE",
+			value = UnlessReplaced.INVOKE,
 			target = "Ljava/util/Collection;forEach(Ljava/util/function/Consumer;)V"
 		),
 		require = 0

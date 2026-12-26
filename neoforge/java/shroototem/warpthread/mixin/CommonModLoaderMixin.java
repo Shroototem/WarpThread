@@ -11,13 +11,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import shroototem.warpthread.LoaderHooks;
 import shroototem.warpthread.WarpThreadRuntime;
 import shroototem.warpthread.layer0.ModBuildOrder;
+import shroototem.warpthread.layer0.UnlessReplaced;
 
 @Mixin(CommonModLoader.class)
 public abstract class CommonModLoaderMixin {
 	@WrapOperation(
 		method = "begin",
 		at = @At(
-			value = "INVOKE",
+			value = UnlessReplaced.INVOKE,
 			target = "Lnet/neoforged/fml/ModLoader;gatherAndInitializeMods(Ljava/util/concurrent/Executor;Ljava/util/concurrent/Executor;Ljava/lang/Runnable;)V"
 		),
 		require = 0
@@ -40,7 +41,7 @@ public abstract class CommonModLoaderMixin {
 	@Inject(
 		method = "begin",
 		at = @At(
-			value = "INVOKE",
+			value = UnlessReplaced.INVOKE,
 			target = "Lnet/neoforged/fml/ModLoader;runInitTask(Ljava/lang/String;Ljava/util/concurrent/Executor;Ljava/lang/Runnable;Ljava/lang/Runnable;)V",
 			ordinal = 0
 		),

@@ -60,6 +60,7 @@ Builds and tests every finished target. Versions before 1.21 are not finished an
 - On Forge, mixins cannot reach the loader's own library classes (`ModLoader`). Use classes from Forge's main file.
 - A mixin hidden by `require = 0` fails without a word. Check that its effect is there.
 - A `@Redirect` always gets `require = 0`, and its mixin `priority = 500`. If another mod changes the same call, that mod wins and nothing crashes. If the rest of the speed-up depends on it, switch that off too (see `LazyBlockStateStats.isOurs`). `work/req.py` lists hooks that would still crash.
+- A hook inside of a method always uses `@At(value = UnlessReplaced.INVOKE)`, never `"INVOKE"`. If another mod has replaced the whole method, Mixin stops the game for the plain one, even with `require = 0`. `HEAD`, `RETURN` and `@WrapMethod` do not have this problem.
 - A lock around a method that the class calls while it is set up has to be the class itself. A static field added by a mixin is still empty then.
 - Try a new file in the plain game before it goes into one of the user's packs.
 - Mods inside other mods hold almost none of the game files (0.2 % in a pack of 495 mods), so the file index leaves them out.
@@ -81,6 +82,7 @@ Builds and tests every finished target. Versions before 1.21 are not finished an
 - The settings of all targets down to 1.18 are in `versions/`. Forge and NeoForge there have not been compiled. Below 1.19.3 the game reads its files in another way, so many speed-ups have to be left out or written anew.
 - Forge up to 1.20.4 runs under other names than the ones Mojang gave everything, so its build needs a step that renames.
 - All 56 files were built and tested with `early/`, the new `VoxelJoin` and the practice crash report change, and 48 of them hook-checked. The other 8 have no class path list in `work/cp` yet. Of these files, only NeoForge 1.21.1 was started with their last form.
+- `UnlessReplaced` came after that (25 December 2026). Fabric 26.4.1 and 1.21.1, Forge 1.21.1 and NeoForge 1.21.1 were built and started with it. All other files have to be built again.
 - Pack of 495 mods on NeoForge 1.21.1, hidden screen: cold 55.9 s, warm 45.9 s (one start each). The file before took 64.0 s. The user's own runs before: 88 s without the mod, 76 s cold, 58 s warm.
 - Next step, looked into but not begun: block shapes, about 4 s in that pack while blocks are registered.
   - Mods and the game's walls (before 1.21.5) seem to join the same shapes again for every block. Remember the results of `Shapes.joinUnoptimized` and `VoxelShape.optimize` by the content of the shapes until the menu is there, and hand out a fresh copy each time. `Shapes.block()` and `Shapes.empty()` have to stay the same objects. Leave it off if another mod changes these classes (`MixinNeighbours`).

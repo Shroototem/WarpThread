@@ -1,5 +1,6 @@
 package shroototem.warpthread.client.mixin;
 
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
@@ -18,7 +19,6 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import shroototem.warpthread.WarpThread;
 import shroototem.warpthread.WarpThreadRuntime;
@@ -27,6 +27,7 @@ import shroototem.warpthread.client.layer2.ClientAtlasCacheBridge;
 import shroototem.warpthread.client.layer2.ClientSpriteBankBridge;
 import shroototem.warpthread.client.layer2.PackListHash;
 import shroototem.warpthread.layer0.LayerId;
+import shroototem.warpthread.layer0.UnlessReplaced;
 import shroototem.warpthread.layer2.AtlasCacheData;
 import shroototem.warpthread.layer2.AtlasCacheService;
 import shroototem.warpthread.layer2.SpriteBankCache;
@@ -137,7 +138,14 @@ public abstract class SpriteLoaderMixin {
 		cir.setReturnValue(result);
 	}
 
-	@ModifyVariable(method = "loadAndStitch", at = @At("STORE"), ordinal = 0, require = 0)
+	@ModifyExpressionValue(
+		method = "loadAndStitch",
+		at = @At(
+			value = UnlessReplaced.INVOKE,
+			target = "Lnet/minecraft/client/renderer/texture/atlas/SpriteResourceLoader;create(Ljava/util/Set;)Lnet/minecraft/client/renderer/texture/atlas/SpriteResourceLoader;"
+		),
+		require = 0
+	)
 	private SpriteResourceLoader warpthread$wrapSpriteResourceLoader(
 		SpriteResourceLoader original,
 		ResourceManager resourceManager,

@@ -17,6 +17,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import shroototem.warpthread.WarpThreadRuntime;
+import shroototem.warpthread.layer0.UnlessReplaced;
 import shroototem.warpthread.layer1.NamespaceListing;
 
 @Mixin(MultiPackResourceManager.class)
@@ -41,7 +42,7 @@ public abstract class MultiPackResourceManagerMixin {
 	@WrapOperation(
 		method = "listResources",
 		at = @At(
-			value = "INVOKE",
+			value = UnlessReplaced.INVOKE,
 			target = "Lnet/minecraft/server/packs/resources/FallbackResourceManager;listResources(Ljava/lang/String;Ljava/util/function/Predicate;)Ljava/util/Map;"
 		),
 		require = 0

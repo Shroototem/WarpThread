@@ -10,6 +10,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import shroototem.warpthread.layer0.UnlessReplaced;
 import shroototem.warpthread.layer4.ShapeAnswers;
 
 @Mixin(Block.class)
@@ -27,7 +28,7 @@ public abstract class BlockMixin {
 	@WrapOperation(
 		method = "isShapeFullBlock",
 		at = @At(
-			value = "INVOKE",
+			value = UnlessReplaced.INVOKE,
 			target = "Lcom/google/common/cache/LoadingCache;getUnchecked(Ljava/lang/Object;)Ljava/lang/Object;",
 			remap = false
 		),

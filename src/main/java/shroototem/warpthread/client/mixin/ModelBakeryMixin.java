@@ -23,6 +23,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import shroototem.warpthread.WarpThreadRuntime;
 import shroototem.warpthread.client.layer4.ClientModelCacheBridge;
 import shroototem.warpthread.client.layer4.LazyBlockStateModelMap;
+import shroototem.warpthread.layer0.UnlessReplaced;
 import shroototem.warpthread.layer4.ModelBinaryCache;
 
 @Mixin(ModelBakery.class)
@@ -55,7 +56,7 @@ public abstract class ModelBakeryMixin {
 	@Redirect(
 		method = "bakeModels",
 		at = @At(
-			value = "INVOKE",
+			value = UnlessReplaced.INVOKE,
 			target = "Lnet/minecraft/util/thread/ParallelMapTransform;schedule(Ljava/util/Map;Ljava/util/function/BiFunction;Ljava/util/concurrent/Executor;)Ljava/util/concurrent/CompletableFuture;",
 			ordinal = 0
 		),

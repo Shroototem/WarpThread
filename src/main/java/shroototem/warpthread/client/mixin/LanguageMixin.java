@@ -15,6 +15,7 @@ import net.minecraft.locale.Language;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import shroototem.warpthread.client.layer1.LanguagePrefetch;
+import shroototem.warpthread.layer0.UnlessReplaced;
 
 @Mixin(Language.class)
 public abstract class LanguageMixin {
@@ -27,7 +28,7 @@ public abstract class LanguageMixin {
 
 	@WrapOperation(
 		method = LOAD,
-		at = @At(value = "INVOKE", target = "Lcom/google/gson/Gson;fromJson(Ljava/io/Reader;Ljava/lang/Class;)Ljava/lang/Object;"),
+		at = @At(value = UnlessReplaced.INVOKE, target = "Lcom/google/gson/Gson;fromJson(Ljava/io/Reader;Ljava/lang/Class;)Ljava/lang/Object;"),
 		require = 0
 	)
 	private static Object warpthread$useParsed(
@@ -43,7 +44,7 @@ public abstract class LanguageMixin {
 
 	@WrapOperation(
 		method = LOAD,
-		at = @At(value = "INVOKE", target = "Ljava/util/regex/Pattern;matcher(Ljava/lang/CharSequence;)Ljava/util/regex/Matcher;"),
+		at = @At(value = UnlessReplaced.INVOKE, target = "Ljava/util/regex/Pattern;matcher(Ljava/lang/CharSequence;)Ljava/util/regex/Matcher;"),
 		require = 0
 	)
 	private static Matcher warpthread$rememberText(
@@ -59,7 +60,7 @@ public abstract class LanguageMixin {
 	/** Most texts have no placeholders, and then there is nothing to replace. */
 	@WrapOperation(
 		method = LOAD,
-		at = @At(value = "INVOKE", target = "Ljava/util/regex/Matcher;replaceAll(Ljava/lang/String;)Ljava/lang/String;"),
+		at = @At(value = UnlessReplaced.INVOKE, target = "Ljava/util/regex/Matcher;replaceAll(Ljava/lang/String;)Ljava/lang/String;"),
 		require = 0
 	)
 	private static String warpthread$skipPlainText(

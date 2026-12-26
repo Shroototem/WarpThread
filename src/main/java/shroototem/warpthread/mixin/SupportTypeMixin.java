@@ -6,6 +6,7 @@ import net.minecraft.world.phys.shapes.BooleanOp;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import shroototem.warpthread.layer0.UnlessReplaced;
 import shroototem.warpthread.layer4.ShapeAnswers;
 
 /** The game asks this for every side of every block state, although most of them share their shapes. */
@@ -17,7 +18,7 @@ public abstract class SupportTypeMixin {
 	@WrapOperation(
 		method = "isSupporting",
 		at = @At(
-			value = "INVOKE",
+			value = UnlessReplaced.INVOKE,
 			target = "Lnet/minecraft/world/phys/shapes/Shapes;joinIsNotEmpty(Lnet/minecraft/world/phys/shapes/VoxelShape;Lnet/minecraft/world/phys/shapes/VoxelShape;Lnet/minecraft/world/phys/shapes/BooleanOp;)Z"
 		),
 		require = 0

@@ -7,13 +7,14 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import shroototem.warpthread.LoaderHooks;
 import shroototem.warpthread.WarpThreadRuntime;
+import shroototem.warpthread.layer0.UnlessReplaced;
 
 @Mixin(MinecraftServer.class)
 public abstract class MinecraftServerMixin {
 	@Inject(
 		method = "runServer",
 		at = @At(
-			value = "INVOKE",
+			value = UnlessReplaced.INVOKE,
 			target = "Lnet/minecraft/server/MinecraftServer;buildServerStatus()Lnet/minecraft/network/protocol/status/ServerStatus;"
 		),
 		require = 0

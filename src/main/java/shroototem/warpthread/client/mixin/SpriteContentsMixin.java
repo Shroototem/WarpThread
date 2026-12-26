@@ -17,6 +17,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import shroototem.warpthread.client.layer2.ClientAtlasCacheBridge;
 import shroototem.warpthread.client.layer2.WarpThreadSpriteContentsBridge;
+import shroototem.warpthread.layer0.UnlessReplaced;
 
 @Mixin(value = SpriteContents.class, priority = 500)
 public abstract class SpriteContentsMixin implements WarpThreadSpriteContentsBridge {
@@ -49,7 +50,7 @@ public abstract class SpriteContentsMixin implements WarpThreadSpriteContentsBri
 	@Redirect(
 		method = "<init>(Lnet/minecraft/resources/Identifier;Lnet/minecraft/client/resources/metadata/animation/FrameSize;Lcom/mojang/blaze3d/platform/NativeImage;Ljava/util/Optional;Ljava/util/List;Ljava/util/Optional;)V",
 		at = @At(
-			value = "INVOKE",
+			value = UnlessReplaced.INVOKE,
 			target = "Lcom/mojang/blaze3d/platform/NativeImage;computeTransparency()Lcom/mojang/blaze3d/platform/Transparency;"
 		),
 		require = 0

@@ -12,6 +12,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import shroototem.warpthread.layer0.UnlessReplaced;
 import shroototem.warpthread.layer4.MixinNeighbours;
 import shroototem.warpthread.layer4.ShapeAnswers;
 
@@ -25,7 +26,7 @@ public abstract class WallBlockMixin {
 	@WrapOperation(
 		method = "makeShapes",
 		at = @At(
-			value = "INVOKE",
+			value = UnlessReplaced.INVOKE,
 			target = "Lnet/minecraft/world/level/block/WallBlock;getShapeForEachState(Ljava/util/function/Function;[Lnet/minecraft/world/level/block/state/properties/Property;)Ljava/util/function/Function;"
 		),
 		require = 0

@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import shroototem.warpthread.WarpThreadRuntime;
 import shroototem.warpthread.client.layer2.LazyNarrator;
 import shroototem.warpthread.layer0.LayerId;
+import shroototem.warpthread.layer0.UnlessReplaced;
 
 @Mixin(value = GameNarrator.class, priority = 500)
 public abstract class GameNarratorMixin {
@@ -24,7 +25,7 @@ public abstract class GameNarratorMixin {
 	@Redirect(
 		method = "<init>",
 		at = @At(
-			value = "INVOKE",
+			value = UnlessReplaced.INVOKE,
 			target = "Lcom/mojang/text2speech/Narrator;getNarrator()Lcom/mojang/text2speech/Narrator;"
 		),
 		require = 0

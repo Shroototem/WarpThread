@@ -7,6 +7,7 @@ import net.minecraft.client.resources.language.ClientLanguage;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import shroototem.warpthread.client.layer1.LanguagePrefetch;
+import shroototem.warpthread.layer0.UnlessReplaced;
 
 @Mixin(ClientLanguage.class)
 public abstract class ClientLanguageMixin {
@@ -16,7 +17,7 @@ public abstract class ClientLanguageMixin {
 		*///?} else {
 		method = "appendFrom(Ljava/lang/String;Ljava/util/List;Ljava/util/Map;)V",
 		//?}
-		at = @At(value = "INVOKE", target = "Lnet/minecraft/server/packs/resources/Resource;open()Ljava/io/InputStream;"),
+		at = @At(value = UnlessReplaced.INVOKE, target = "Lnet/minecraft/server/packs/resources/Resource;open()Ljava/io/InputStream;"),
 		require = 0
 	)
 	private static InputStream warpthread$openParsed(InputStream stream) throws IOException {

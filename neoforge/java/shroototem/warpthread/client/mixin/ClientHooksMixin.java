@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import shroototem.warpthread.layer0.ParallelModEventDispatcher;
+import shroototem.warpthread.layer0.UnlessReplaced;
 
 @Mixin(value = ClientHooks.class, priority = 500)
 public abstract class ClientHooksMixin {
@@ -30,7 +31,7 @@ public abstract class ClientHooksMixin {
 
 	@Redirect(
 		method = "initClientHooks",
-		at = @At(value = "INVOKE", target = "Lnet/neoforged/fml/ModLoader;postEvent(Lnet/neoforged/bus/api/Event;)V"),
+		at = @At(value = UnlessReplaced.INVOKE, target = "Lnet/neoforged/fml/ModLoader;postEvent(Lnet/neoforged/bus/api/Event;)V"),
 		require = 0
 	)
 	@SuppressWarnings({"unchecked", "rawtypes"})

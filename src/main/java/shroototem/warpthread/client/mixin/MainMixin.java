@@ -15,13 +15,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import shroototem.warpthread.WarpThreadRuntime;
 //? if fabric
 import shroototem.warpthread.client.layer1.ClientWarmup;
+import shroototem.warpthread.layer0.UnlessReplaced;
 
 @Mixin(value = Main.class, priority = 500)
 public abstract class MainMixin {
 	//? if fabric {
 	@Inject(
 		method = "main",
-		at = @At(value = "INVOKE", target = "Lnet/minecraft/server/Bootstrap;bootStrap()V"),
+		at = @At(value = UnlessReplaced.INVOKE, target = "Lnet/minecraft/server/Bootstrap;bootStrap()V"),
 		require = 0
 	)
 	private static void warpthread$prepareClient(String[] args, CallbackInfo ci) {
@@ -40,7 +41,7 @@ public abstract class MainMixin {
 	@Redirect(
 		method = "main",
 		at = @At(
-			value = "INVOKE",
+			value = UnlessReplaced.INVOKE,
 			target = "Lnet/minecraft/util/datafix/DataFixers;optimize(Ljava/util/Set;)Ljava/util/concurrent/CompletableFuture;"
 		),
 		require = 0

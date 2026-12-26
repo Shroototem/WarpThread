@@ -10,6 +10,7 @@ import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import shroototem.warpthread.layer0.UnlessReplaced;
 import shroototem.warpthread.layer1.ListingAhead;
 import shroototem.warpthread.layer1.NamespaceListing;
 
@@ -18,7 +19,7 @@ public abstract class FileToIdConverterMixin {
 	@WrapOperation(
 		method = "listMatchingResources",
 		at = @At(
-			value = "INVOKE",
+			value = UnlessReplaced.INVOKE,
 			target = "Lnet/minecraft/server/packs/resources/ResourceManager;listResources(Ljava/lang/String;Ljava/util/function/Predicate;)Ljava/util/Map;"
 		),
 		require = 0
